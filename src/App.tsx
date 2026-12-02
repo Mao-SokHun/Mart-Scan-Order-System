@@ -14,6 +14,7 @@ import {
   getCurrentDayOfWeek
 } from './utils/export';
 import { sound } from './utils/audio';
+import { normalizeBarcode, findMatchingProductByBarcode } from './utils/barcode';
 import { useBarcodeGun } from './hooks/useBarcodeGun';
 
 import { ManualBarcodeInput } from './components/ManualBarcodeInput';
@@ -104,23 +105,9 @@ export const App: React.FC = () => {
     }, 3000);
   }, []);
 
-  // Smart barcode lookup (case-insensitive trimmed + universal numeric EAN/UPC leading-zero fallback)
+  // Smart barcode lookup (case-insensitive normalized + universal numeric EAN/UPC leading-zero fallback)
   const findProductInCatalog = useCallback((list: Product[], barcode: string): Product | undefined => {
-    const clean = barcode.replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim().toLowerCase().replace(/\.0$/, '');
-    if (!clean) return undefined;
-    const exact = list.find(p => (p.barcode || '').replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim().toLowerCase().replace(/\.0$/, '') === clean);
-    if (exact) return exact;
-    // Numeric barcodes (EAN-8, UPC-A, EAN-13, GTIN-14): strip leading zeroes for comparison
-    if (/^\d+$/.test(clean)) {
-      const strippedClean = clean.replace(/^0+/, '');
-      if (strippedClean.length >= 6) {
-        return list.find(p => {
-          const pCode = (p.barcode || '').replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim().toLowerCase().replace(/\.0$/, '');
-          return /^\d+$/.test(pCode) && pCode.replace(/^0+/, '') === strippedClean;
-        });
-      }
-    }
-    return undefined;
+    return findMatchingProductByBarcode(list, barcode);
   }, []);
 
   // Merge authoritative DB restock rows with active local in-flight edits/scans/deletes
@@ -362,8 +349,7 @@ export const App: React.FC = () => {
 
   // Handle Scanning Barcode (Used by Barcode Gun, Camera Scanner & Manual Input)
   const handleScan = useCallback(async (scannedBarcode: string): Promise<ScanOutcome> => {
-    let cleanBarcode = scannedBarcode.replace(/[\x00-\x1F\x7F-\x9F]/g, '').replace(/[\r\n\t]/g, '').trim();
-    if (cleanBarcode.endsWith('.0')) cleanBarcode = cleanBarcode.slice(0, -2);
+    const cleanBarcode = normalizeBarcode(scannedBarcode);
     if (!cleanBarcode) return 'ignored';
 
     // ⚡ 1. ULTRA-FAST INSTANT IN-MEMORY SCAN (uses refs to avoid React 18 batching bugs):
@@ -1177,6 +1163,10 @@ export const App: React.FC = () => {
           setProducts(updatedList);
           saveProducts(updatedList);
           showToast(`បាន Import ទំនិញចូលប្រព័ន្ធជោគជ័យ! សរុប ${updatedList.length} មុខ`, 'success');
+        }}
+        onOpenBarcodeTester={() => {
+          setShowTestSheet(true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
       />
 

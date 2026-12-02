@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import JsBarcode from 'jsbarcode';
 import { Product } from '../types';
-import { ScanBarcode, Zap, Search, X, Maximize2, Copy, Check, ChevronDown } from 'lucide-react';
+import { normalizeBarcode, isCode128Encodable } from '../utils/barcode';
+import { ScanBarcode, Zap, Search, X, Maximize2, Copy, Check, ChevronDown, Clock, ArrowDownAZ } from 'lucide-react';
 
 interface BarcodeCardTesterProps {
   products: Product[];
@@ -12,7 +13,7 @@ interface BarcodeCardTesterProps {
 /**
  * Real ISO-15417 Code 128 SVG Barcode Renderer using JsBarcode.
  * Generates genuine, scanner-readable barcodes (phone cameras + USB/Bluetooth laser guns)
- * with exact start/stop symbols, modulo-103 checksum, and quiet zones.
+ * with crisp bar edges, exact start/stop symbols, modulo-103 checksum, and full quiet zones.
  */
 const BarcodeSvg: React.FC<{
   code: string;
@@ -20,55 +21,62 @@ const BarcodeSvg: React.FC<{
   barWidth?: number;
   fontSize?: number;
   margin?: number;
-}> = ({ code, height = 52, barWidth = 1.8, fontSize = 12, margin = 10 }) => {
+  maxHeight?: number;
+}> = ({ code, height = 56, barWidth, fontSize = 12, margin = 16, maxHeight }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [encodeError, setEncodeError] = useState(false);
 
-  const safeCode = (code || '').trim();
+  const safeCode = normalizeBarcode(code);
+  const effectiveBarWidth = barWidth ?? (safeCode.length > 15 ? 1.7 : 2.0);
+  const isEncodable = isCode128Encodable(safeCode);
 
   useEffect(() => {
     const svgEl = svgRef.current;
-    if (!svgEl || !safeCode) {
+    if (!svgEl || !safeCode || !isEncodable) {
       setEncodeError(true);
       return;
     }
 
     try {
-      // CODE128 supports both numeric (EAN-like digits) and alphanumeric SKUs (e.g. F030102000252)
-      // Automatically compresses digit pairs (Code128C) and validates modulo-103 checksum
       JsBarcode(svgEl, safeCode, {
         format: 'CODE128',
-        width: barWidth,
+        width: effectiveBarWidth,
         height,
         displayValue: true,
         font: 'monospace',
         fontOptions: 'bold',
         fontSize,
-        textMargin: 4,
+        textMargin: 5,
         background: '#ffffff',
         lineColor: '#000000',
         margin,
       });
 
-      // Make SVG scale crisply inside responsive containers without distorting bar aspect
+      // Keep proportional aspect ratio and crisp non-blurred black/white bar transitions
       svgEl.removeAttribute('width');
       svgEl.removeAttribute('height');
+      svgEl.setAttribute('shape-rendering', 'crispEdges');
       svgEl.style.width = '100%';
       svgEl.style.height = 'auto';
-      svgEl.style.maxHeight = `${height + fontSize + margin * 2 + 10}px`;
+      svgEl.style.maxHeight = maxHeight ? `${maxHeight}px` : `${height + fontSize + margin * 2 + 24}px`;
       svgEl.style.display = 'block';
       setEncodeError(false);
     } catch (err) {
       console.warn('JsBarcode encode error for:', safeCode, err);
       setEncodeError(true);
     }
-  }, [safeCode, height, barWidth, fontSize, margin]);
+  }, [safeCode, isEncodable, height, effectiveBarWidth, fontSize, margin, maxHeight]);
 
   return (
-    <div className="flex flex-col items-center justify-center bg-white px-2 py-2 rounded-xl border border-slate-200 shadow-inner overflow-hidden">
+    <div className="flex flex-col items-center justify-center bg-white px-2.5 py-2 rounded-xl border border-slate-200 shadow-inner overflow-hidden">
       {encodeError ? (
         <div className="py-3 text-center">
-          <span className="font-mono text-xs font-bold text-slate-800">{safeCode || 'N/A'}</span>
+          <span className="font-mono text-xs font-bold text-slate-800 block">{safeCode || 'N/A'}</span>
+          {safeCode && !isEncodable && (
+            <span className="text-[10px] text-rose-600 block mt-0.5">
+              Barcode មានតួអក្សរពិសេស (Code128 មិនគាំទ្រ)
+            </span>
+          )}
         </div>
       ) : (
         <svg ref={svgRef} className="w-full h-auto select-none" />
@@ -83,21 +91,36 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
   onClose,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortMode, setSortMode] = useState<'recent' | 'alpha'>('recent');
   const [zoomedProduct, setZoomedProduct] = useState<Product | null>(null);
-  const [visibleLimit, setVisibleLimit] = useState(16);
+  const [visibleLimit, setVisibleLimit] = useState(12);
   const [copiedBarcode, setCopiedBarcode] = useState<string | null>(null);
 
   const filteredProducts = useMemo(() => {
-    if (!searchTerm.trim()) return products;
-    const q = searchTerm.toLowerCase().trim();
-    return products.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        (p.khmerName && p.khmerName.toLowerCase().includes(q)) ||
-        p.barcode.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q)
-    );
-  }, [products, searchTerm]);
+    const q = normalizeBarcode(searchTerm).toLowerCase();
+    const list = !q
+      ? [...products]
+      : products.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            (p.khmerName && p.khmerName.toLowerCase().includes(q)) ||
+            normalizeBarcode(p.barcode).toLowerCase().includes(q) ||
+            p.category.toLowerCase().includes(q)
+        );
+
+    if (sortMode === 'recent') {
+      list.sort((a, b) => {
+        const ta = new Date(a.updatedAt || a.createdAt || 0).getTime() || 0;
+        const tb = new Date(b.updatedAt || b.createdAt || 0).getTime() || 0;
+        if (tb !== ta) return tb - ta;
+        return (a.name || '').localeCompare(b.name || '');
+      });
+    } else {
+      list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    }
+
+    return list;
+  }, [products, searchTerm, sortMode]);
 
   const displayProducts = useMemo(() => {
     return filteredProducts.slice(0, visibleLimit);
@@ -105,9 +128,10 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
 
   const handleCopyBarcode = (e: React.MouseEvent, code: string) => {
     e.stopPropagation();
+    const clean = normalizeBarcode(code);
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(code);
+        navigator.clipboard.writeText(clean);
       }
     } catch {}
     setCopiedBarcode(code);
@@ -115,8 +139,8 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
   };
 
   useEffect(() => {
-    setVisibleLimit(16);
-  }, [searchTerm]);
+    setVisibleLimit(12);
+  }, [searchTerm, sortMode]);
 
   useEffect(() => {
     if (!zoomedProduct) return;
@@ -130,7 +154,7 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
   return (
     <div className="bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-3xl p-4 sm:p-6 shadow-xl border border-slate-800 mb-6 relative animate-in fade-in duration-150">
       {/* Header and Close */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-2.5">
           <div className="p-2 bg-blue-500/20 text-blue-400 rounded-xl shrink-0">
             <ScanBarcode className="w-5 h-5" />
@@ -143,12 +167,32 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
               </span>
             </h3>
             <p className="text-xs text-slate-400">
-              យកកាំភ្លើង Scan ឬកាមេរ៉ាទូរស័ព្ទមកបាញ់លើ Barcode ខាងក្រោម (ចុចលើ Barcode ដើម្បីពង្រីកធំ)
+              បង្កើតតាមលេខ Barcode របស់ទំនិញនីមួយៗ (រួមទាំងទំនិញទើប Import) — ចុចពង្រីកធំដើម្បីបាញ់កាមេរ៉ាកាន់តែងាយ
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-end sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-end lg:self-auto">
+          {/* Sort toggle: recently imported/updated vs alphabetical */}
+          <button
+            type="button"
+            onClick={() => setSortMode(prev => (prev === 'recent' ? 'alpha' : 'recent'))}
+            className="px-2.5 py-1.5 bg-slate-800/90 hover:bg-slate-700 border border-slate-700 rounded-xl text-[11px] font-semibold text-slate-200 flex items-center gap-1.5 transition"
+            title="ប្តូរលំដាប់បង្ហាញទំនិញ"
+          >
+            {sortMode === 'recent' ? (
+              <>
+                <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                <span>ទើប Import / កែថ្មី</span>
+              </>
+            ) : (
+              <>
+                <ArrowDownAZ className="w-3.5 h-3.5 text-blue-400" />
+                <span>តាមឈ្មោះ (A-Z)</span>
+              </>
+            )}
+          </button>
+
           {/* Quick Search */}
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -156,8 +200,8 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="ស្វែងរកទំនិញតេស្ត..."
-              className="pl-8 pr-7 py-1.5 bg-slate-800/80 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-400 w-40 sm:w-52"
+              placeholder="ស្វែងរកឈ្មោះ ឬ Barcode..."
+              className="pl-8 pr-7 py-1.5 bg-slate-800/80 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-400 w-44 sm:w-52"
             />
             {searchTerm && (
               <button
@@ -183,8 +227,8 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
         </div>
       </div>
 
-      {/* Barcode cards grid: wider cards so Barcode bars stay crisp & easily focusable from phone camera */}
-      <div className="flex sm:grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 overflow-x-auto pb-2 sm:pb-0 scrollbar-none">
+      {/* Barcode cards grid: spacious 3-col desktop & 275px mobile cards so every Code128 bar scans crisply */}
+      <div className="flex sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5 overflow-x-auto pb-2 sm:pb-0 scrollbar-none">
         {displayProducts.length === 0 ? (
           <div className="col-span-full py-8 text-center text-xs text-slate-400 w-full">
             រកមិនឃើញទំនិញ «{searchTerm}» ទេ
@@ -193,22 +237,32 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
           displayProducts.map((prod) => (
             <div
               key={prod.id}
-              className="w-[225px] sm:w-auto bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 rounded-2xl p-3 flex flex-col justify-between transition group shrink-0 sm:shrink"
+              className="w-[275px] sm:w-auto bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 rounded-2xl p-3 flex flex-col justify-between transition group shrink-0 sm:shrink"
             >
               <div>
                 <div className="flex items-center justify-between gap-1 mb-1.5">
                   <span className="text-[10px] text-slate-400 truncate font-medium">
                     {prod.unit}
                   </span>
-                  {(prod.currentStock ?? 0) <= 0 ? (
-                    <span className="text-[9px] bg-rose-500/20 text-rose-300 px-1.5 py-0.5 rounded font-bold">
-                      អស់ស្តុក
-                    </span>
-                  ) : (
-                    <span className="text-[9px] bg-slate-700 text-slate-300 px-1.5 py-0.5 rounded">
-                      សល់ {prod.currentStock ?? 0}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {(prod.currentStock ?? 0) <= 0 ? (
+                      <span className="text-[9px] bg-rose-500/20 text-rose-300 px-1.5 py-0.5 rounded font-bold">
+                        អស់ស្តុក
+                      </span>
+                    ) : (
+                      <span className="text-[9px] bg-slate-700 text-slate-300 px-1.5 py-0.5 rounded">
+                        សល់ {prod.currentStock ?? 0}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setZoomedProduct(prod)}
+                      className="p-1 rounded-md bg-slate-700/80 hover:bg-blue-600 text-slate-300 hover:text-white transition"
+                      title="ពង្រីក Barcode ឱ្យធំច្បាស់សម្រាប់ទូរស័ព្ទស្កេន"
+                    >
+                      <Maximize2 className="w-3 h-3" />
+                    </button>
+                  </div>
                 </div>
                 <p className="font-semibold text-xs text-white truncate group-hover:text-blue-300 transition">
                   {prod.name}
@@ -222,29 +276,35 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
                   {prod.category}
                 </span>
 
-                {/* Clickable Real Code 128 Barcode */}
+                {/* Unobstructed Clickable Real Code 128 Barcode with full white quiet zones */}
                 <button
                   type="button"
                   onClick={() => setZoomedProduct(prod)}
-                  className="w-full my-2 relative group/bc block cursor-zoom-in text-left focus:outline-none"
+                  className="w-full my-2 block cursor-zoom-in text-left focus:outline-none"
                   title="ចុចដើម្បីពង្រីក Barcode ឱ្យធំច្បាស់សម្រាប់ទូរស័ព្ទស្កេន"
                 >
-                  <BarcodeSvg code={prod.barcode} height={52} barWidth={1.8} fontSize={12} margin={10} />
-                  <span className="absolute top-1.5 right-1.5 p-1 rounded-md bg-slate-900/10 text-slate-500 opacity-70 group-hover/bc:opacity-100 group-hover/bc:bg-blue-600 group-hover/bc:text-white transition">
-                    <Maximize2 className="w-3 h-3" />
-                  </span>
+                  <BarcodeSvg code={prod.barcode} height={56} fontSize={12} margin={16} />
                 </button>
               </div>
 
               <div className="flex items-center gap-1.5 mt-1.5">
                 <button
                   type="button"
-                  onClick={() => onSimulateScan(prod.barcode)}
+                  onClick={() => onSimulateScan(normalizeBarcode(prod.barcode))}
                   className="flex-1 py-1.5 bg-blue-600/30 hover:bg-blue-600 text-blue-200 hover:text-white rounded-xl text-[11px] font-semibold border border-blue-500/40 hover:border-blue-500 flex items-center justify-center gap-1 transition active:scale-95"
                   title="តេស្តស្កេនចូលតារាងផ្ទាល់"
                 >
                   <Zap className="w-3 h-3" />
                   <span>តេស្ត Scan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoomedProduct(prod)}
+                  className="px-2.5 py-1.5 bg-slate-700/80 hover:bg-slate-600 text-slate-200 hover:text-white rounded-xl text-[11px] font-semibold border border-slate-600 flex items-center gap-1 transition active:scale-95"
+                  title="ពង្រីកធំសម្រាប់ស្កេន"
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  <span>ពង្រីក</span>
                 </button>
                 <button
                   type="button"
@@ -273,11 +333,11 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
         <div className="mt-4 text-center">
           <button
             type="button"
-            onClick={() => setVisibleLimit((prev) => prev + 16)}
+            onClick={() => setVisibleLimit((prev) => prev + 12)}
             className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-xl text-xs font-semibold border border-slate-700 transition active:scale-95 inline-flex items-center gap-1.5 shadow"
           >
             <ChevronDown className="w-3.5 h-3.5" />
-            <span>បង្ហាញបន្ថែម 16 មុខទៀត (នៅសល់ {filteredProducts.length - visibleLimit} មុខ)</span>
+            <span>បង្ហាញបន្ថែម 12 មុខទៀត (នៅសល់ {filteredProducts.length - visibleLimit} មុខ)</span>
           </button>
         </div>
       )}
@@ -289,7 +349,7 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
           onClick={() => setZoomedProduct(null)}
         >
           <div
-            className="w-full max-w-md bg-white text-slate-900 rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-4"
+            className="w-full max-w-xl bg-white text-slate-900 rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-2">
@@ -308,12 +368,19 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
               </button>
             </div>
 
-            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-              <BarcodeSvg code={zoomedProduct.barcode} height={90} barWidth={2.4} fontSize={16} margin={16} />
+            <div className="p-3 sm:p-4 bg-slate-50 rounded-2xl border border-slate-200">
+              <BarcodeSvg
+                code={zoomedProduct.barcode}
+                height={100}
+                barWidth={normalizeBarcode(zoomedProduct.barcode).length > 18 ? 2.0 : 2.5}
+                fontSize={16}
+                margin={22}
+                maxHeight={220}
+              />
             </div>
 
             <p className="text-center text-xs text-slate-500">
-              បើកកាមេរ៉ាទូរស័ព្ទមកបាញ់លើ Barcode ធំនេះដើម្បីស្កេនភ្លាមៗ
+              បើកកាមេរ៉ាទូរស័ព្ទ ឬកាំភ្លើង Scan មកបាញ់លើ Barcode ធំនេះដើម្បីស្កេនភ្លាមៗ
             </p>
 
             <div className="flex items-center gap-2">
@@ -327,7 +394,7 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onSimulateScan(zoomedProduct.barcode);
+                  onSimulateScan(normalizeBarcode(zoomedProduct.barcode));
                   setZoomedProduct(null);
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"

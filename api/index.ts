@@ -335,6 +335,23 @@ const roundMoney = (val: number): number => {
   return Math.round(val * 100) / 100;
 };
 
+const KHMER_DIGITS: Record<string, string> = {
+  '០': '0', '១': '1', '២': '2', '៣': '3', '៤': '4',
+  '៥': '5', '៦': '6', '៧': '7', '៨': '8', '៩': '9'
+};
+
+// Canonical barcode sanitizer matching frontend src/utils/barcode.ts
+const normalizeBarcode = (raw: unknown): string => {
+  if (raw === null || raw === undefined) return '';
+  let str = String(raw);
+  str = str.replace(/[០-៩]/g, (ch) => KHMER_DIGITS[ch] ?? ch);
+  str = str.replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+  str = str.replace(/[\u2010-\u2015\u2212]/g, '-');
+  str = str.replace(/\u00A0/g, ' ').replace(/[\x00-\x1F\x7F-\x9F\u200B-\u200D\uFEFF]/g, '').trim();
+  if (str.endsWith('.0')) str = str.slice(0, -2).trim();
+  return str;
+};
+
 // Helper to map DB snake_case product row to frontend Product type
 const mapProduct = (row: any) => ({
   id: String(row.product_id || row.id || ''),
@@ -436,9 +453,7 @@ app.get('/api/products', async (req: Request, res: Response) => {
 // 3. GET product by barcode (case-insensitive trimmed + numeric UPC-A/EAN-13 leading-zero fallback)
 app.get('/api/products/barcode/:barcode', async (req: Request, res: Response) => {
   try {
-    const { barcode } = req.params;
-    let cleanBarcode = String(barcode || '').replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim();
-    if (cleanBarcode.endsWith('.0')) cleanBarcode = cleanBarcode.slice(0, -2);
+    const cleanBarcode = normalizeBarcode(req.params.barcode);
     if (!cleanBarcode) {
       return res.status(400).json({ error: 'Barcode is required' });
     }
@@ -470,8 +485,7 @@ app.post('/api/products', async (req: Request, res: Response) => {
       supplierName, supplierPhone, image, remark, storageTemp
     } = req.body || {};
 
-    let cleanBarcode = String(barcode || '').replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim();
-    if (cleanBarcode.endsWith('.0')) cleanBarcode = cleanBarcode.slice(0, -2);
+    const cleanBarcode = normalizeBarcode(barcode).slice(0, 120);
     const cleanName = String(name || '').trim();
 
     if (!cleanBarcode || !cleanName) {
@@ -534,8 +548,7 @@ app.put('/api/products/:id', async (req: Request, res: Response) => {
 
     let cleanBarcode: string | null = null;
     if (barcode !== undefined && barcode !== null) {
-      cleanBarcode = String(barcode).replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim();
-      if (cleanBarcode.endsWith('.0')) cleanBarcode = cleanBarcode.slice(0, -2);
+      cleanBarcode = normalizeBarcode(barcode).slice(0, 120);
       if (!cleanBarcode) {
         return res.status(400).json({ error: 'Barcode មិនអាចទទេបានទេ' });
       }
@@ -626,8 +639,7 @@ app.post('/api/products/batch', async (req: Request, res: Response) => {
     const dedupMap = new Map<string, any>();
     for (const p of items) {
       if (!p) continue;
-      let cleanBarcode = String(p.barcode || '').replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim();
-      if (cleanBarcode.endsWith('.0')) cleanBarcode = cleanBarcode.slice(0, -2);
+      const cleanBarcode = normalizeBarcode(p.barcode).slice(0, 120);
       const cleanName = String(p.name || '').trim();
       if (!cleanBarcode || !cleanName) continue;
       dedupMap.set(cleanBarcode.toLowerCase(), { ...p, barcode: cleanBarcode, name: cleanName });
@@ -750,9 +762,7 @@ app.get('/api/restock', async (_req: Request, res: Response) => {
 // 9. POST /api/restock/scan - CORE SCAN ENDPOINT (Race-condition safe with ON CONFLICT)
 app.post('/api/restock/scan', async (req: Request, res: Response) => {
   try {
-    const { barcode } = req.body || {};
-    let cleanBarcode = String(barcode || '').replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim();
-    if (cleanBarcode.endsWith('.0')) cleanBarcode = cleanBarcode.slice(0, -2);
+    const cleanBarcode = normalizeBarcode(req.body?.barcode);
     if (!cleanBarcode) {
       return res.status(400).json({ error: 'Barcode is required and cannot be empty' });
     }

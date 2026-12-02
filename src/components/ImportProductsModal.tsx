@@ -1,11 +1,12 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { Product } from '../types';
 import { saveProducts } from '../utils/storage';
-import { CustomSelect, SelectOption } from './ui/CustomSelect';
-import { 
-  X, UploadCloud, FileSpreadsheet, CheckCircle2, 
-  AlertCircle, ArrowRight, Download, RefreshCw, Package, Check, Layers 
+import { normalizeBarcode, isCode128Encodable, findMatchingProductByBarcode } from '../utils/barcode';
+import { CustomSelect } from './ui/CustomSelect';
+import {
+  X, UploadCloud, FileSpreadsheet, CheckCircle2,
+  AlertCircle, ArrowRight, Download, RefreshCw, Check, Layers, ScanBarcode
 } from 'lucide-react';
 
 interface ImportProductsModalProps {
@@ -13,6 +14,7 @@ interface ImportProductsModalProps {
   onClose: () => void;
   existingProducts: Product[];
   onImportSuccess: (importedProducts: Product[]) => void;
+  onOpenBarcodeTester?: () => void;
 }
 
 interface ParsedProductRow {
@@ -31,13 +33,101 @@ interface ParsedProductRow {
   storageTemp?: string;
   sheetName: string;
   isExisting: boolean;
+  isScannable: boolean;
 }
+
+const BARCODE_HEADERS = [
+  'item code', 'itemcode', 'item_code', 'barcode', 'bar code', 'bar_code',
+  'upc', 'ean', 'sku', 'product code', 'product_code', 'code', 'item no', 'item_no',
+  'កូដទំនិញ', 'បារកូដ', 'លេខកូដ', 'លេខបារកូដ', 'កូដ'
+];
+
+const NAME_HEADERS = [
+  'name', 'product name', 'product_name', 'item name', 'item_name',
+  'description', 'product', 'ឈ្មោះទំនិញ', 'ឈ្មោះ'
+];
+
+const KHMER_NAME_HEADERS = [
+  'name in khmer', 'khmer name', 'khmer_name', 'khmer',
+  'ឈ្មោះខ្មែរ', 'ឈ្មោះជាភាសាខ្មែរ'
+];
+
+const CATEGORY_HEADERS = [
+  'category', 'department', 'dept', 'group', 'ប្រភេទ', 'ផ្នែក'
+];
+
+const TEMP_HEADERS = [
+  'storage temperature', 'storage_temperature', 'storage temp', 'temp', 'temperature', 'សីតុណ្ហភាព'
+];
+
+const UNIT_HEADERS = [
+  'purchase uom', 'uom', 'unit', 'packing', 'pack', 'ឯកតា'
+];
+
+const COST_HEADERS = [
+  'cost', 'cost price', 'cost_price', 'unit cost', 'unit_cost', 'តម្លៃដើម', 'តម្លៃទិញចូល', 'price'
+];
+
+const SELL_PRICE_HEADERS = [
+  'selling price', 'selling_price', 'sale price', 'sale_price', 'retail price', 'តម្លៃលក់', 'តម្លៃលក់ចេញ'
+];
+
+const CURRENT_STOCK_HEADERS = [
+  'current stock', 'current_stock', 'stock', 'qty', 'quantity', 'on hand', 'ស្តុក', 'ស្តុកបច្ចុប្បន្ន'
+];
+
+const MIN_STOCK_HEADERS = [
+  'min stock', 'min_stock', 'reorder point', 'reorder_point', 'ស្តុកអប្បបរមា'
+];
+
+const SUPPLIER_HEADERS = [
+  'vendors/vendor', 'vendor', 'supplier', 'supplier name', 'supplier_name', 'អ្នកផ្គត់ផ្គង់'
+];
+
+const REMARK_HEADERS = [
+  'remark', 'remarks', 'note', 'notes', 'delivery', 'កំណត់សម្គាល់'
+];
+
+const PHONE_HEADERS = [
+  'phone', 'supplier phone', 'supplier_phone', 'tel', 'contact', 'លេខទូរស័ព្ទ'
+];
+
+const normalizeHeaderKey = (val: unknown): string =>
+  String(val || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+const findColumnIndex = (headers: string[], aliases: string[]): number => {
+  for (const alias of aliases) {
+    const idx = headers.indexOf(alias);
+    if (idx !== -1) return idx;
+  }
+  return -1;
+};
+
+const extractExcelBarcode = (rawVal: unknown, textVal: unknown): string => {
+  if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+    const formatted = String(textVal ?? '').trim();
+    // Keep Excel custom zero-padded strings like "012345678905" when formatted purely as digits
+    if (/^0\d+$/.test(formatted)) {
+      return normalizeBarcode(formatted);
+    }
+    // Avoid scientific notation for integer barcodes (e.g. EAN-13 / GTIN-14)
+    if (Number.isInteger(rawVal)) {
+      const exactStr = Number.isSafeInteger(rawVal)
+        ? String(rawVal)
+        : rawVal.toLocaleString('fullwide', { useGrouping: false });
+      return normalizeBarcode(exactStr);
+    }
+    return normalizeBarcode(rawVal);
+  }
+  return normalizeBarcode(rawVal !== '' && rawVal !== undefined && rawVal !== null ? rawVal : textVal);
+};
 
 export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
   isOpen,
   onClose,
   existingProducts,
-  onImportSuccess
+  onImportSuccess,
+  onOpenBarcodeTester
 }) => {
   const [file, setFile] = useState<File | null>(null);
   const [isParsing, setIsParsing] = useState(false);
@@ -89,8 +179,9 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
 
   // Helper to extract numeric values safely (handles both dot and localized comma decimals)
   const parseNum = (val: any, fallback = 0): number => {
-    if (val === null || val === undefined) return fallback;
+    if (val === null || val === undefined || val === '') return fallback;
     let s = String(val).trim();
+    if (!s) return fallback;
     if (s.includes(',') && !s.includes('.')) {
       s = s.replace(',', '.');
     }
@@ -99,7 +190,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
     return isNaN(num) ? fallback : Math.max(0, num);
   };
 
-  // Helper to parse columns from generic Excel files
+  // Helper to parse columns from Excel / CSV files cleanly
   const parseExcelFile = async (selectedFile: File) => {
     setIsParsing(true);
     setErrorMsg(null);
@@ -112,42 +203,58 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
       setSheetsFound(cleanSheetNames);
       setSelectedSheets(cleanSheetNames);
 
-      const existingBarcodeMap = new Set(
-        existingProducts.map(p => (p.barcode || '').toLowerCase().trim())
-      );
-
       const extracted: ParsedProductRow[] = [];
 
       for (const sheetName of workbook.SheetNames) {
         const sheet = workbook.Sheets[sheetName];
         if (!sheet) continue;
 
-        // Track duplicate barcodes within the current sheet
         const seenBarcodesInSheet = new Set<string>();
 
-        // Parse rows as raw objects
-        const rawRows = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, { defval: '' });
+        // Read both raw numeric values (avoids 8.85E+12 rounding) & formatted display text (preserves zero-padding)
+        const rawMatrix = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, defval: '', raw: true });
+        const textMatrix = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, defval: '', raw: false });
+        if (rawMatrix.length === 0) continue;
 
-        for (const row of rawRows) {
-          // 1. Detect Barcode / Item Code
-          const rawBarcode = 
-            row['Item Code'] || row['item code'] || row['item_code'] || 
-            row['Barcode'] || row['barcode'] || row['BARCODE'] || 
-            row['កូដទំនិញ'] || row['បារកូដ'] || row['Code'] || row['code'] || 
-            row['UPC'] || row['EAN'] || row['កូដ'] || '';
+        // Auto-detect header row in the top 15 rows (handles files with title/logo rows at the top)
+        let headerRowIdx = 0;
+        let normalizedHeaders: string[] = [];
+        for (let r = 0; r < Math.min(15, rawMatrix.length); r++) {
+          const candidate = (rawMatrix[r] || []).map(normalizeHeaderKey);
+          const hasBarcodeCol = findColumnIndex(candidate, BARCODE_HEADERS) !== -1;
+          const hasNameCol = findColumnIndex(candidate, NAME_HEADERS) !== -1;
+          if (hasBarcodeCol && hasNameCol) {
+            headerRowIdx = r;
+            normalizedHeaders = candidate;
+            break;
+          }
+          if (r === 0) normalizedHeaders = candidate;
+        }
 
-          let barcode = String(rawBarcode).trim();
-          if (barcode.endsWith('.0')) barcode = barcode.slice(0, -2);
+        const barcodeCol = findColumnIndex(normalizedHeaders, BARCODE_HEADERS);
+        const nameCol = findColumnIndex(normalizedHeaders, NAME_HEADERS);
+        if (barcodeCol === -1 || nameCol === -1) continue;
+
+        const khmerNameCol = findColumnIndex(normalizedHeaders, KHMER_NAME_HEADERS);
+        const categoryCol = findColumnIndex(normalizedHeaders, CATEGORY_HEADERS);
+        const tempCol = findColumnIndex(normalizedHeaders, TEMP_HEADERS);
+        const unitCol = findColumnIndex(normalizedHeaders, UNIT_HEADERS);
+        const costCol = findColumnIndex(normalizedHeaders, COST_HEADERS);
+        const sellCol = findColumnIndex(normalizedHeaders, SELL_PRICE_HEADERS);
+        const stockCol = findColumnIndex(normalizedHeaders, CURRENT_STOCK_HEADERS);
+        const minStockCol = findColumnIndex(normalizedHeaders, MIN_STOCK_HEADERS);
+        const supplierCol = findColumnIndex(normalizedHeaders, SUPPLIER_HEADERS);
+        const remarkCol = findColumnIndex(normalizedHeaders, REMARK_HEADERS);
+        const phoneCol = findColumnIndex(normalizedHeaders, PHONE_HEADERS);
+
+        for (let r = headerRowIdx + 1; r < rawMatrix.length; r++) {
+          const row = rawMatrix[r] || [];
+          const textRow = textMatrix[r] || [];
+
+          const barcode = extractExcelBarcode(row[barcodeCol], textRow[barcodeCol]).slice(0, 120);
           if (!barcode) continue;
 
-          // 2. Detect Product Name
-          const rawName = 
-            row['Name'] || row['name'] || row['NAME'] || 
-            row['Product Name'] || row['product name'] || row['product_name'] || 
-            row['Item Name'] || row['item name'] || row['Description'] || 
-            row['ឈ្មោះទំនិញ'] || row['ឈ្មោះ'] || '';
-
-          const name = String(rawName).trim();
+          const name = String(row[nameCol] ?? '').trim();
           if (!name) continue;
 
           // Ignore subtotal/summary rows like "សរុបផ្នែក Daily" or "GRAND TOTAL"
@@ -156,82 +263,48 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
             continue;
           }
 
-          // Avoid duplicate barcodes within the same sheet
           const cleanBarcodeKey = barcode.toLowerCase();
           if (seenBarcodesInSheet.has(cleanBarcodeKey)) {
             continue;
           }
           seenBarcodesInSheet.add(cleanBarcodeKey);
 
-          // 3. Detect Khmer Name
-          const rawKhmer = 
-            row['Name in Khmer'] || row['name in khmer'] || 
-            row['Khmer Name'] || row['khmer name'] || row['khmer_name'] || 
-            row['ឈ្មោះខ្មែរ'] || row['ឈ្មោះជាភាសាខ្មែរ'] || '';
-          const khmerName = String(rawKhmer).trim() || undefined;
+          const khmerName = khmerNameCol !== -1 ? String(row[khmerNameCol] ?? '').trim() || undefined : undefined;
 
-          // 4. Detect Category / Department & Storage Temperature
           let category = sheetName.trim();
           if (category === ' Milk and Yogurt') category = 'Milk and Yogurt';
-
-          const rawCat = 
-            row['Category'] || row['category'] || row['Department'] || 
-            row['department'] || row['ប្រភេទ'] || row['ផ្នែក'] || '';
-          if (rawCat && String(rawCat).trim()) {
-            category = String(rawCat).trim();
+          if (categoryCol !== -1) {
+            const rawCat = String(row[categoryCol] ?? '').trim();
+            if (rawCat) category = rawCat;
           }
 
-          const rawTemp = String(row['Storage Temperature'] || row['storage_temperature'] || '').trim();
-          if (rawTemp && !category.includes(rawTemp)) {
+          const rawTemp = tempCol !== -1 ? String(row[tempCol] ?? '').trim() : '';
+          if (rawTemp && !category.toLowerCase().includes(rawTemp.toLowerCase())) {
             category = `${category} (${rawTemp})`;
           }
 
-          // 5. Detect Unit / Purchase UoM
-          const rawUnit = 
-            row['Purchase UoM'] || row['purchase uom'] || row['UoM'] || 
-            row['uom'] || row['Unit'] || row['unit'] || row['ឯកតា'] || row['Packing'] || 'Units';
-          const unit = String(rawUnit).trim() || 'Units';
+          const rawUnit = unitCol !== -1 ? String(row[unitCol] ?? '').trim() : '';
+          const unit = rawUnit || 'Units';
 
-          // 6. Detect Cost & Selling Price
-          const rawCost = 
-            row['Cost'] || row['Cost Price'] || row['Unit Cost'] || 
-            row['cost_price'] || row['តម្លៃដើម'] || row['តម្លៃទិញចូល'] || 
-            row['Price'] || row['price'] || 0;
-          const costPrice = parseNum(rawCost, 0);
+          const costPrice = costCol !== -1 ? parseNum(row[costCol], 0) : 0;
+          const sellingPrice = sellCol !== -1
+            ? parseNum(row[sellCol], costPrice > 0 ? costPrice * 1.3 : 0)
+            : (costPrice > 0 ? costPrice * 1.3 : 0);
 
-          const rawPrice = 
-            row['Selling Price'] || row['selling_price'] || row['Sale Price'] || 
-            row['តម្លៃលក់'] || row['តម្លៃលក់ចេញ'] || 0;
-          const sellingPrice = parseNum(rawPrice, costPrice > 0 ? costPrice * 1.3 : 0);
+          const currentStock = stockCol !== -1 ? Math.round(parseNum(row[stockCol], 0)) : 0;
+          const minStock = minStockCol !== -1 ? Math.max(1, Math.round(parseNum(row[minStockCol], 10))) : 10;
 
-          // 7. Detect Current & Min Stock
-          const rawCurrentStock = 
-            row['Current Stock'] || row['current_stock'] || row['Stock'] || 
-            row['stock'] || row['ស្តុក'] || row['ស្តុកបច្ចុប្បន្ន'] || row['Qty'] || 0;
-          const currentStock = Math.round(parseNum(rawCurrentStock, 0));
+          const rawSupplier = supplierCol !== -1 ? String(row[supplierCol] ?? '').trim() : '';
+          let supplierName = rawSupplier || 'ទូទៅ (General Supplier)';
 
-          const rawMinStock = 
-            row['Min Stock'] || row['min_stock'] || row['Reorder Point'] || 
-            row['ស្តុកអប្បបរមា'] || 10;
-          const minStock = Math.max(1, Math.round(parseNum(rawMinStock, 10)));
-
-          // 8. Detect Supplier / Vendor & Delivery Remark
-          const rawSupplier = 
-            row['Vendors/Vendor'] || row['Vendor'] || row['vendor'] || 
-            row['Supplier'] || row['supplier'] || row['អ្នកផ្គត់ផ្គង់'] || 
-            row['Supplier Name'] || 'ទូទៅ (General Supplier)';
-          let supplierName = String(rawSupplier).trim() || 'ទូទៅ (General Supplier)';
-
-          const rawRemark = row['Remark'] || row['remark'] || row['កំណត់សម្គាល់'] || '';
-          const cleanRemark = String(rawRemark).trim();
+          const cleanRemark = remarkCol !== -1 ? String(row[remarkCol] ?? '').trim() : '';
           if (cleanRemark && !supplierName.includes('[')) {
             supplierName = `${supplierName} [${cleanRemark}]`;
           }
 
-          const rawPhone = 
-            row['Phone'] || row['phone'] || row['Supplier Phone'] || 
-            row['supplier_phone'] || row['លេខទូរស័ព្ទ'] || '';
-          const supplierPhone = String(rawPhone).trim() || undefined;
+          const supplierPhone = phoneCol !== -1 ? String(row[phoneCol] ?? '').trim() || undefined : undefined;
+
+          const matchedExisting = findMatchingProductByBarcode(existingProducts, barcode);
 
           extracted.push({
             barcode,
@@ -248,13 +321,14 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
             remark: cleanRemark || undefined,
             storageTemp: rawTemp || undefined,
             sheetName: sheetName.trim(),
-            isExisting: existingBarcodeMap.has(cleanBarcodeKey)
+            isExisting: Boolean(matchedExisting),
+            isScannable: isCode128Encodable(barcode),
           });
         }
       }
 
       if (extracted.length === 0) {
-        setErrorMsg('រកមិនឃើញទិន្នន័យទំនិញដែលមាន Barcode និងឈ្មោះត្រឹមត្រូវក្នុងឯកសារនេះទេ។ សូមពិនិត្យមើល Header ជួរទី១ នៃ Excel របស់អ្នក។');
+        setErrorMsg('រកមិនឃើញទិន្នន័យទំនិញដែលមាន Barcode (Item Code) និងឈ្មោះត្រឹមត្រូវក្នុងឯកសារនេះទេ។ សូមពិនិត្យមើលឈ្មោះជួរឈរ (Header) នៃ Excel របស់អ្នក។');
       }
 
       setParsedRows(extracted);
@@ -388,7 +462,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
     const matchesSheet = previewFilterSheet === 'all' || r.sheetName === previewFilterSheet;
     const q = searchPreview.toLowerCase().trim();
     if (!q) return matchesSheet;
-    const matchesSearch = 
+    const matchesSearch =
       r.name.toLowerCase().includes(q) ||
       (r.khmerName && r.khmerName.toLowerCase().includes(q)) ||
       r.barcode.toLowerCase().includes(q) ||
@@ -398,13 +472,14 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
 
   const newCount = rowsToImport.filter(r => !r.isExisting).length;
   const updateCount = rowsToImport.filter(r => r.isExisting).length;
+  const nonScannableCount = rowsToImport.filter(r => !r.isScannable).length;
 
   // Construct Product objects for offline resilience or fallback
   const buildMergedList = (): { merged: Product[]; count: number } => {
     const localMerged: Product[] = [...existingProducts];
     const barcodeMap = new Map<string, number>();
     localMerged.forEach((p, idx) => {
-      barcodeMap.set((p.barcode || '').toLowerCase().trim(), idx);
+      barcodeMap.set(normalizeBarcode(p.barcode).toLowerCase(), idx);
     });
 
     let count = 0;
@@ -425,7 +500,8 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
           supplierName: row.supplierName,
           supplierPhone: row.supplierPhone || localMerged[existingIdx].supplierPhone,
           remark: row.remark || localMerged[existingIdx].remark,
-          storageTemp: row.storageTemp || localMerged[existingIdx].storageTemp
+          storageTemp: row.storageTemp || localMerged[existingIdx].storageTemp,
+          updatedAt: new Date().toISOString()
         };
         count++;
       } else {
@@ -443,7 +519,9 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
           supplierName: row.supplierName,
           supplierPhone: row.supplierPhone,
           remark: row.remark,
-          storageTemp: row.storageTemp
+          storageTemp: row.storageTemp,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
         };
         localMerged.push(newProd);
         barcodeMap.set(key, localMerged.length - 1);
@@ -497,8 +575,8 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
 
       setSuccessCount(totalSynced || rowsToImport.length);
 
-      // Re-fetch all products to update local state from authoritative DB
-      const prodsRes = await fetch('/api/products');
+      // Re-fetch all products with no-store to update local state & barcode generator immediately
+      const prodsRes = await fetch('/api/products', { cache: 'no-store' });
       if (prodsRes.ok) {
         const updatedList: Product[] = await prodsRes.json();
         saveProducts(updatedList);
@@ -510,7 +588,6 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
       }
     } catch (err: any) {
       console.warn('Backend batch import failed:', err);
-      // Only silently cache to LocalStorage when genuinely offline
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         try {
           const { merged, count } = buildMergedList();
@@ -529,11 +606,11 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
   };
 
   return (
-    <div 
+    <div
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/70 backdrop-blur-xs animate-fade-in"
       onClick={() => { if (!isSubmitting) onClose(); }}
     >
-      <div 
+      <div
         className="relative w-full max-w-4xl bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col max-h-[92vh]"
         onClick={e => e.stopPropagation()}
       >
@@ -551,7 +628,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
                 </span>
               </h3>
               <p className="text-[11px] text-slate-400">
-                បញ្ចូលទំនិញរាប់រយមុខក្នុងពេលតែមួយពីឯកសារ Excel Catalog ឬ Daily Plan
+                បញ្ចូលទំនិញរាប់រយមុខក្នុងពេលតែមួយ រួចបង្កើត Barcode តាមកូដផលិតផលដោយស្វ័យប្រវត្តិ
               </p>
             </div>
           </div>
@@ -567,22 +644,37 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
           {/* Success Banner */}
           {successCount !== null && (
-            <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-2xl text-emerald-900 flex items-center justify-between gap-3 animate-fade-in shadow-xs">
+            <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-2xl text-emerald-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in shadow-xs">
               <div className="flex items-center gap-3">
                 <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
                 <div>
                   <h4 className="font-bold text-sm">បាននាំចូលទំនិញជោគជ័យ!</h4>
                   <p className="text-xs text-emerald-700 mt-0.5">
-                    ទំនិញចំនួន <strong>{successCount} មុខ</strong> ត្រូវបានបញ្ចូល និង Update ក្នុង Database រួចរាល់។ លោកអ្នកអាចស្កេន Barcode បានភ្លាមៗ!
+                    ទំនិញចំនួន <strong>{successCount} មុខ</strong> ត្រូវបានបញ្ចូល និងបង្កើត Barcode តាមកូដផលិតផលនីមួយៗរួចរាល់ — អាចស្កេនបានភ្លាមៗ!
                   </p>
                 </div>
               </div>
-              <button
-                onClick={onClose}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition active:scale-95 shrink-0"
-              >
-                រួចរាល់
-              </button>
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                {onOpenBarcodeTester && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenBarcodeTester();
+                    }}
+                    className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition active:scale-95 flex items-center gap-1.5"
+                  >
+                    <ScanBarcode className="w-3.5 h-3.5" />
+                    <span>បង្ហាញសន្លឹក Barcode</span>
+                  </button>
+                )}
+                <button
+                  onClick={onClose}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition active:scale-95"
+                >
+                  រួចរាល់
+                </button>
+              </div>
             </div>
           )}
 
@@ -613,7 +705,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
                   {file ? file.name : 'ចុចទីនេះ ឬទម្លាក់ឯកសារ Excel (.xlsx, .xls, .csv)'}
                 </p>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  ប្រព័ន្ធស្គាល់ដោយស្វ័យប្រវត្តិនូវ Item Code, Name, Khmer Name, Unit, Price, Supplier...
+                  ប្រព័ន្ធស្គាល់ដោយស្វ័យប្រវត្តិនូវ Item Code / Barcode, Name, Khmer Name, Unit, Price, Supplier...
                 </p>
               </div>
 
@@ -648,7 +740,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
           {/* Parsed Preview Section */}
           {parsedRows.length > 0 && successCount === null && (
             <div className="space-y-3">
-              {/* Multi-Sheet Selection Section (when file has multiple sheets like Daily, Bakery, Fresh, Milk) */}
+              {/* Multi-Sheet Selection Section */}
               {sheetsFound.length > 1 && (
                 <div className="p-3.5 bg-blue-50/60 border border-blue-200 rounded-2xl space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -736,9 +828,14 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
                       🔄 {updateCount} នឹង Update ទិន្នន័យ
                     </span>
                   )}
+                  {nonScannableCount > 0 && (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-semibold">
+                      ⚠️ {nonScannableCount} មុខមានកូដតួអក្សរពិសេស (មិនស្គាល់ Code128)
+                    </span>
+                  )}
                 </div>
 
-                {/* Filter preview table by specific sheet if multiple are selected */}
+                {/* Filter preview table by specific sheet */}
                 {selectedSheets.length > 1 && (
                   <CustomSelect<string>
                     value={previewFilterSheet}
@@ -793,8 +890,8 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
                     {displayRows.length === 0 ? (
                       <tr>
                         <td colSpan={9} className="py-8 text-center text-slate-400 text-xs">
-                          {rowsToImport.length === 0 
-                            ? 'សូមជ្រើសរើស Sheet ខាងលើដើម្បីមើល និងនាំចូលទំនិញ' 
+                          {rowsToImport.length === 0
+                            ? 'សូមជ្រើសរើស Sheet ខាងលើដើម្បីមើល និងនាំចូលទំនិញ'
                             : 'រកមិនឃើញទំនិញដែលត្រូវនឹងពាក្យស្វែងរកទេ'}
                         </td>
                       </tr>
@@ -802,7 +899,17 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
                       displayRows.slice(0, 100).map((row, idx) => (
                         <tr key={row.barcode + idx} className="hover:bg-blue-50/40">
                           <td className="py-2 px-3 text-center text-slate-400 font-mono text-[11px]">{idx + 1}</td>
-                          <td className="py-2 px-3 font-mono font-bold text-slate-800 text-[11px]">{row.barcode}</td>
+                          <td className="py-2 px-3 font-mono font-bold text-slate-800 text-[11px]">
+                            <span>{row.barcode}</span>
+                            {!row.isScannable && (
+                              <span
+                                className="ml-1.5 text-[9px] bg-rose-100 text-rose-700 px-1 py-0.5 rounded font-sans font-semibold"
+                                title="មានតួអក្សរពិសេសក្រៅពី ASCII ដែល Code128 មិនអាចបង្កើតជា Bar បាន"
+                              >
+                                Non-ASCII
+                              </span>
+                            )}
+                          </td>
                           <td className="py-2 px-3 font-medium text-slate-800 max-w-[200px] truncate">{row.name}</td>
                           <td className="py-2 px-3 text-slate-500 max-w-[150px] truncate">{row.khmerName || '-'}</td>
                           <td className="py-2 px-3 text-slate-600">{row.category}</td>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { normalizeBarcode } from '../utils/barcode';
 
 interface UseBarcodeGunOptions {
   onScan: (barcode: string) => void;
@@ -7,30 +8,95 @@ interface UseBarcodeGunOptions {
   enabled?: boolean;
 }
 
+const CODE_TO_ASCII: Record<string, [string, string]> = {
+  Digit0: ['0', ')'],
+  Digit1: ['1', '!'],
+  Digit2: ['2', '@'],
+  Digit3: ['3', '#'],
+  Digit4: ['4', '$'],
+  Digit5: ['5', '%'],
+  Digit6: ['6', '^'],
+  Digit7: ['7', '&'],
+  Digit8: ['8', '*'],
+  Digit9: ['9', '('],
+  Minus: ['-', '_'],
+  Equal: ['=', '+'],
+  Period: ['.', '>'],
+  Comma: [',', '<'],
+  Slash: ['/', '?'],
+  Numpad0: ['0', '0'],
+  Numpad1: ['1', '1'],
+  Numpad2: ['2', '2'],
+  Numpad3: ['3', '3'],
+  Numpad4: ['4', '4'],
+  Numpad5: ['5', '5'],
+  Numpad6: ['6', '6'],
+  Numpad7: ['7', '7'],
+  Numpad8: ['8', '8'],
+  Numpad9: ['9', '9'],
+  NumpadSubtract: ['-', '-'],
+  NumpadDecimal: ['.', '.'],
+  NumpadDivide: ['/', '/'],
+};
+
+/**
+ * Resolve hardware keystroke to ASCII character even if OS keyboard layout
+ * is accidentally switched to Khmer (KH) when scanning with a USB/Bluetooth gun.
+ */
+const resolveScannerChar = (e: KeyboardEvent): string => {
+  if (/^[\x20-\x7E]$/.test(e.key)) {
+    return e.key;
+  }
+  const normalizedKhmer = normalizeBarcode(e.key);
+  if (/^[\x20-\x7E]$/.test(normalizedKhmer)) {
+    return normalizedKhmer;
+  }
+  if (e.code?.startsWith('Key') && e.code.length === 4) {
+    const ch = e.code.charAt(3);
+    const isUpper = e.shiftKey || (typeof e.getModifierState === 'function' && e.getModifierState('CapsLock'));
+    return isUpper ? ch.toUpperCase() : ch.toLowerCase();
+  }
+  const mapped = CODE_TO_ASCII[e.code];
+  if (mapped) {
+    return e.shiftKey ? mapped[1] : mapped[0];
+  }
+  return e.key;
+};
+
+const clearReactInputValue = (el: HTMLInputElement | HTMLTextAreaElement | null) => {
+  if (!el) return;
+  try {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+    if (setter) {
+      setter.call(el, '');
+    } else {
+      el.value = '';
+    }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  } catch {}
+};
+
 /**
  * Universal Hardware Barcode Scanner Gun Hook
- * Works with:
- * - USB Wired Barcode Guns (Plug & Play)
- * - 2.4GHz Wireless USB Dongle Scanners
- * - Bluetooth POS Barcode Scanners
- * - Desktop Hands-Free Omni-directional Scanners (POS Mart Scanners)
- * 
- * Works anywhere on the webpage without needing to focus on an input box!
+ * Works with USB Wired, 2.4GHz Wireless Dongle, Bluetooth, and Hands-Free POS Scanners
+ * regardless of cursor focus or English/Khmer keyboard layout.
  */
 export const useBarcodeGun = ({
   onScan,
   minChars = 3,
-  maxDelayMs = 75, // Supports both fast USB (<20ms) and wireless Bluetooth (<75ms)
+  maxDelayMs = 75,
   enabled = true,
 }: UseBarcodeGunOptions) => {
   const [lastScanned, setLastScanned] = useState<string | null>(null);
   const [isReceivingGunInput, setIsReceivingGunInput] = useState<boolean>(false);
-  
+
   const bufferRef = useRef<string>('');
   const lastKeyTimeRef = useRef<number>(0);
   const lastKeystrokeCharRef = useRef<string>('');
   const lastKeystrokeTimeRef = useRef<number>(0);
   const lastKeystrokeTargetRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const barcodeInputTargetRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const onScanRef = useRef(onScan);
   onScanRef.current = onScan;
@@ -39,22 +105,29 @@ export const useBarcodeGun = ({
     if (!enabled) return;
 
     const processBuffer = () => {
-      const code = bufferRef.current.trim();
+      const code = normalizeBarcode(bufferRef.current);
       if (code.length >= minChars) {
         setLastScanned(code);
         setIsReceivingGunInput(false);
         bufferRef.current = '';
         lastKeystrokeCharRef.current = '';
+
+        // Clear dedicated barcode input if gun scanned while cursor was inside it
+        if (barcodeInputTargetRef.current) {
+          clearReactInputValue(barcodeInputTargetRef.current);
+          barcodeInputTargetRef.current = null;
+        }
+
         onScanRef.current(code);
       } else {
         bufferRef.current = '';
         lastKeystrokeCharRef.current = '';
+        barcodeInputTargetRef.current = null;
         setIsReceivingGunInput(false);
       }
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't capture keyboard shortcuts (Ctrl+C, Alt+Tab, etc.)
       if (e.altKey || e.ctrlKey || e.metaKey) return;
 
       const currentTime = performance.now();
@@ -65,55 +138,59 @@ export const useBarcodeGun = ({
       const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
       const isBarcodeSpecificInput = target && target.getAttribute('data-barcode-input') === 'true';
 
-      // Handle standard Scanner Terminator keys: Enter, Tab, or NumpadEnter
       if (e.key === 'Enter' || e.key === 'Tab') {
         if (bufferRef.current.length >= minChars) {
           e.preventDefault();
           e.stopPropagation();
 
-          // If focused on an input, blur it so barcode doesn't dirty the field
           if (isInput && !isBarcodeSpecificInput && target instanceof HTMLInputElement) {
             target.blur();
+          }
+          if (isBarcodeSpecificInput && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+            barcodeInputTargetRef.current = target;
           }
 
           processBuffer();
         } else {
           bufferRef.current = '';
+          barcodeInputTargetRef.current = null;
         }
         lastKeystrokeCharRef.current = '';
         return;
       }
 
-      // Scanner sends single printable characters (numbers, letters, hyphens)
       if (e.key.length === 1) {
-        // If we were already receiving rapid scanner gun input
+        const resolvedChar = resolveScannerChar(e);
+
         if (bufferRef.current.length > 0) {
           if (timeDiff <= maxDelayMs) {
-            bufferRef.current += e.key;
-            // Prevent scanner digits from leaking into focused inputs
+            bufferRef.current += resolvedChar;
             if (isInput && !isBarcodeSpecificInput) {
               e.preventDefault();
               e.stopPropagation();
+            }
+            if (isBarcodeSpecificInput && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+              barcodeInputTargetRef.current = target;
             }
             if (bufferRef.current.length >= 3) {
               setIsReceivingGunInput(true);
             }
           } else {
-            // Gap was too long; reset buffer
             bufferRef.current = '';
+            barcodeInputTargetRef.current = null;
             setIsReceivingGunInput(false);
           }
         } else {
-          // bufferRef is currently empty. Check if this keystroke is the second character of a scanner burst!
-          // Inside a normal text/number input, require stricter machine speed (<45ms) so fast human typing is never stolen
           const burstThreshold = (isInput && !isBarcodeSpecificInput) ? Math.min(maxDelayMs, 45) : maxDelayMs;
           const timeSincePrev = currentTime - lastKeystrokeTimeRef.current;
           if (timeSincePrev <= burstThreshold && lastKeystrokeCharRef.current) {
-            // Machine speed burst detected!
-            bufferRef.current = lastKeystrokeCharRef.current + e.key;
+            bufferRef.current = lastKeystrokeCharRef.current + resolvedChar;
             setIsReceivingGunInput(true);
 
-            // If the first character leaked into a non-barcode input, clean it up and blur
+            if (isBarcodeSpecificInput && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+              barcodeInputTargetRef.current = target;
+            }
+
             if (lastKeystrokeTargetRef.current && lastKeystrokeTargetRef.current === target && !isBarcodeSpecificInput) {
               e.preventDefault();
               e.stopPropagation();
@@ -125,27 +202,28 @@ export const useBarcodeGun = ({
               inputEl.blur();
             }
           } else {
-            // If normal background (not typing in another field), start buffer
             if (!isInput || isBarcodeSpecificInput) {
-              bufferRef.current = e.key;
+              bufferRef.current = resolvedChar;
+              if (isBarcodeSpecificInput && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+                barcodeInputTargetRef.current = target;
+              }
             }
           }
         }
 
-        lastKeystrokeCharRef.current = e.key;
+        lastKeystrokeCharRef.current = resolvedChar;
         lastKeystrokeTimeRef.current = currentTime;
         lastKeystrokeTargetRef.current = (isInput && !isBarcodeSpecificInput && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement))
           ? target
           : null;
 
-        // Auto-complete fallback for scanners that have NO suffix (no Enter configured)
         if (timerRef.current) clearTimeout(timerRef.current);
         timerRef.current = window.setTimeout(() => {
-          // If 8+ digits arrived rapidly (standard barcode) and scanner paused, process it
           if (bufferRef.current.length >= 8) {
             processBuffer();
           } else {
             bufferRef.current = '';
+            barcodeInputTargetRef.current = null;
             setIsReceivingGunInput(false);
           }
         }, 120);

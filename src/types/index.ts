@@ -14,6 +14,8 @@ export interface Product {
   remark?: string;
   storageTemp?: 'Dry' | 'Chilled' | 'Frozen' | string;
   image?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface RestockItem {

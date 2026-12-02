@@ -7,6 +7,7 @@ import {
 import { CustomSelect, SelectOption } from './ui/CustomSelect';
 import { Product } from '../types';
 import { sound } from '../utils/audio';
+import { normalizeBarcode, findMatchingProductByBarcode } from '../utils/barcode';
 
 export type ScanOutcome = 'added' | 'already_exists' | 'not_found' | 'ignored';
 
@@ -97,32 +98,16 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     }));
   }, [cameras]);
 
-  // Match product in local catalog with normalization + universal numeric EAN/UPC leading-zero fallback
+  // Match product in local catalog with canonical normalization + universal numeric EAN/UPC leading-zero fallback
   const findLocalProduct = (code: string): Product | undefined => {
-    const clean = code.replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim().toLowerCase().replace(/\.0$/, '');
-    if (!clean) return undefined;
-    const exact = productsRef.current.find(
-      (p) => (p.barcode || '').replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim().toLowerCase().replace(/\.0$/, '') === clean
-    );
-    if (exact) return exact;
-    if (/^\d+$/.test(clean)) {
-      const strippedClean = clean.replace(/^0+/, '');
-      if (strippedClean.length >= 6) {
-        return productsRef.current.find((p) => {
-          const pCode = (p.barcode || '').replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim().toLowerCase().replace(/\.0$/, '');
-          return /^\d+$/.test(pCode) && pCode.replace(/^0+/, '') === strippedClean;
-        });
-      }
-    }
-    return undefined;
+    return findMatchingProductByBarcode(productsRef.current, code);
   };
 
   // Handle decoded text reliably without stale closures or premature false-success badges
   const handleBarcodeDecoded = useCallback(async (decodedText: string) => {
     if (!isOpenRef.current) return;
 
-    let cleanCode = String(decodedText || '').replace(/[\x00-\x1F\x7F-\x9F]/g, '').replace(/[\r\n\t]/g, '').trim();
-    if (cleanCode.endsWith('.0')) cleanCode = cleanCode.slice(0, -2);
+    const cleanCode = normalizeBarcode(decodedText);
     if (!cleanCode || cleanCode.length < 3) return;
 
     const now = Date.now();
@@ -342,20 +327,21 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
           formatsToSupport: SUPPORTED_HTML5_FORMATS,
           verbose: false,
           experimentalFeatures: {
-            useBarCodeDetectorIfSupported: true,
+            // Native BarcodeDetector is handled at full 720p/1080p HD by startNativeVideoDetectorLoop
+            useBarCodeDetectorIfSupported: false,
           },
         });
         scannerRef.current = html5QrCode;
 
-        // Focus ZXing / html5-qrcode inside the viewfinder rectangle (safe dynamic sizing)
+        // Focus ZXing inside a wide horizontal viewfinder rectangle (disableFlip doubles iOS/ZXing FPS)
         const config = {
-          fps: 18,
-          disableFlip: false,
+          fps: 20,
+          disableFlip: true,
           qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
             const minDim = Math.min(viewfinderWidth, viewfinderHeight);
             if (minDim <= 0) return { width: 220, height: 110 };
-            const w = Math.min(viewfinderWidth - 12, Math.max(50, Math.floor(viewfinderWidth * 0.88)));
-            const h = Math.min(viewfinderHeight - 12, Math.max(50, Math.floor(viewfinderHeight * 0.46)));
+            const w = Math.min(viewfinderWidth - 10, Math.max(50, Math.floor(viewfinderWidth * 0.92)));
+            const h = Math.min(viewfinderHeight - 10, Math.max(50, Math.floor(viewfinderHeight * 0.48)));
             return { width: Math.max(40, w), height: Math.max(40, h) };
           },
         };

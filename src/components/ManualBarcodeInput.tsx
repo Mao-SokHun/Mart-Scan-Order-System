@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { ScanBarcode, Camera, ArrowRight, Zap, Check } from 'lucide-react';
+import { normalizeBarcode } from '../utils/barcode';
 
 interface ManualBarcodeInputProps {
   onScan: (barcode: string) => void;
@@ -18,8 +19,7 @@ export const ManualBarcodeInput: React.FC<ManualBarcodeInputProps> = ({
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    let clean = barcodeInput.replace(/[\x00-\x1F\x7F-\x9F]/g, '').replace(/[\r\n\t]/g, '').trim();
-    if (clean.endsWith('.0')) clean = clean.slice(0, -2);
+    const clean = normalizeBarcode(barcodeInput);
     if (!clean) return;
 
     onScan(clean);

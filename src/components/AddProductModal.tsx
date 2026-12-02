@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Product } from '../types';
+import { normalizeBarcode } from '../utils/barcode';
 import { CustomSelect, SelectOption } from './ui/CustomSelect';
 import { X, PlusCircle, PackagePlus, AlertCircle, Edit, Link2, Search, Check } from 'lucide-react';
 
@@ -135,8 +136,8 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
     e.preventDefault();
     if (!barcode.trim() || !name.trim() || isSubmitting) return;
 
-    let cleanBarcode = barcode.replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim();
-    if (cleanBarcode.endsWith('.0')) cleanBarcode = cleanBarcode.slice(0, -2);
+    const cleanBarcode = normalizeBarcode(barcode);
+    if (!cleanBarcode) return;
 
     const parsedCost = Math.round(Math.max(0, parseFloat(costPrice) || 0) * 100) / 100;
     const parsedSelling = Math.round(Math.max(0, parseFloat(sellingPrice) || 0) * 100) / 100;
@@ -174,8 +175,8 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
 
   const handleLinkExistingProduct = async () => {
     if (!selectedProductToLink || !initialBarcode || isSubmitting) return;
-    let cleanBarcode = initialBarcode.replace(/[\x00-\x1F\x7F-\x9F]/g, '').trim();
-    if (cleanBarcode.endsWith('.0')) cleanBarcode = cleanBarcode.slice(0, -2);
+    const cleanBarcode = normalizeBarcode(initialBarcode);
+    if (!cleanBarcode) return;
 
     const updatedProduct: Product = {
       ...selectedProductToLink,
