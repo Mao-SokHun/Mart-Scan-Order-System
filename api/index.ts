@@ -259,6 +259,16 @@ export const initDb = async () => {
         );
       `);
 
+      // Ensure sequences exist so new IDs increment cleanly from 1 (or restart at 1 after truncate)
+      await client.query(`
+        CREATE SEQUENCE IF NOT EXISTS products_id_seq START WITH 1 INCREMENT BY 1;
+        CREATE SEQUENCE IF NOT EXISTS restock_items_id_seq START WITH 1 INCREMENT BY 1;
+        CREATE SEQUENCE IF NOT EXISTS purchase_orders_id_seq START WITH 1 INCREMENT BY 1;
+        ALTER TABLE products ALTER COLUMN id SET DEFAULT nextval('products_id_seq')::text;
+        ALTER TABLE restock_items ALTER COLUMN id SET DEFAULT nextval('restock_items_id_seq')::text;
+        ALTER TABLE purchase_orders ALTER COLUMN id SET DEFAULT nextval('purchase_orders_id_seq')::text;
+      `);
+
       // 4. Create app_settings table (stores telegram_chat_id, preferences, etc.)
       await client.query(`
         CREATE TABLE IF NOT EXISTS app_settings (
@@ -268,26 +278,37 @@ export const initDb = async () => {
         );
       `);
 
-      // 4. Seed initial products if table is completely empty
+      // 5. Seed initial sample products ONLY on first-ever empty setup (never re-seed after deliberate wipe)
       const countRes = await client.query('SELECT COUNT(*) FROM products;');
       const count = parseInt(countRes.rows[0].count, 10);
-      if (count === 0) {
+      const seedFlagRes = await client.query("SELECT value FROM app_settings WHERE key = 'initial_seed_completed' LIMIT 1;");
+      const seedCompleted = seedFlagRes.rows.length > 0 && seedFlagRes.rows[0].value === 'true';
+
+      if (count === 0 && !seedCompleted) {
         console.log('🌱 Seeding initial sample products to Neon PostgreSQL...');
         for (const p of SEED_PRODUCTS) {
           await client.query(`
             INSERT INTO products (
-              id, barcode, name, khmer_name, category, unit,
+              barcode, name, khmer_name, category, unit,
               cost_price, selling_price, current_stock, min_stock,
               supplier_name, supplier_phone, image
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
             ON CONFLICT (barcode) DO NOTHING;
           `, [
-            p.id, p.barcode, p.name, p.khmer_name, p.category, p.unit,
+            p.barcode, p.name, p.khmer_name, p.category, p.unit,
             p.cost_price, p.selling_price, p.current_stock, p.min_stock,
             p.supplier_name, p.supplier_phone, p.image
           ]);
         }
         console.log('✅ Seeded 10 initial products successfully!');
+      }
+
+      if (count > 0 || !seedCompleted) {
+        await client.query(`
+          INSERT INTO app_settings (key, value, updated_at)
+          VALUES ('initial_seed_completed', 'true', CURRENT_TIMESTAMP)
+          ON CONFLICT (key) DO NOTHING;
+        `);
       }
 
       isDbInitialized = true;
@@ -501,16 +522,15 @@ app.post('/api/products', async (req: Request, res: Response) => {
       });
     }
 
-    const id = `p-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const result = await pool.query(`
       INSERT INTO products (
-        id, barcode, name, khmer_name, category, unit,
+        barcode, name, khmer_name, category, unit,
         cost_price, selling_price, current_stock, min_stock,
         supplier_name, supplier_phone, image, remark, storage_temp
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
       RETURNING *;
     `, [
-      id, cleanBarcode, cleanName, khmerName ? String(khmerName).trim() : null,
+      cleanBarcode, cleanName, khmerName ? String(khmerName).trim() : null,
       category ? String(category).trim() : 'ផ្សេងៗ (Other)', unit ? String(unit).trim() : 'កំប៉ុង',
       roundMoney(Math.max(0, safeFloat(costPrice, 0))), roundMoney(Math.max(0, safeFloat(sellingPrice, 0))),
       Math.max(0, safeInt(currentStock, 0)), Math.max(0, safeInt(minStock, 10)),
@@ -670,16 +690,14 @@ app.post('/api/products/batch', async (req: Request, res: Response) => {
       const values: any[] = [];
       const placeholders: string[] = [];
 
-      chunk.forEach((p, idx) => {
+      chunk.forEach((p) => {
         const match = existingMap.get(p.barcode.toLowerCase());
         const targetBarcode = match ? match.barcode : p.barcode;
-        const id = match
-          ? match.id
-          : (p.id || `p-${Date.now()}-${start + idx}-${Math.random().toString(36).substring(2, 6)}`);
+        const id = match ? match.id : (p.id || null);
 
-        const base = idx * 15;
+        const base = values.length;
         placeholders.push(
-          `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, $${base + 15})`
+          `(CASE WHEN $${base + 1}::text IS NOT NULL THEN $${base + 1}::text ELSE nextval('products_id_seq')::text END, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, $${base + 15})`
         );
         values.push(
           id,
@@ -813,23 +831,22 @@ app.post('/api/restock/scan', async (req: Request, res: Response) => {
       });
     }
 
-    // Insert new item with collision-proof unique ID and ON CONFLICT (product_id) DO NOTHING
-    const newId = `item-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    // Insert new item with sequential ID (nextval) and ON CONFLICT (product_id) DO NOTHING
     const defaultQty = 0;
     const totalCost = 0;
 
     const insertRes = await pool.query(`
       INSERT INTO restock_items (
-        id, product_id, barcode, order_quantity, unit_cost, total_cost, scanned_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
+        product_id, barcode, order_quantity, unit_cost, total_cost, scanned_at
+      ) VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
       ON CONFLICT (product_id) DO NOTHING
       RETURNING id;
-    `, [newId, prod.id, prod.barcode, defaultQty, costPrice, totalCost]);
+    `, [prod.id, prod.barcode, defaultQty, costPrice, totalCost]);
 
     let finalId = insertRes.rows.length > 0 ? insertRes.rows[0].id : null;
     if (!finalId) {
       const fallback = await pool.query('SELECT id FROM restock_items WHERE product_id = $1 LIMIT 1;', [prod.id]);
-      finalId = fallback.rows.length > 0 ? fallback.rows[0].id : newId;
+      finalId = fallback.rows.length > 0 ? fallback.rows[0].id : null;
     }
 
     const isNewlyAdded = insertRes.rows.length > 0;
@@ -890,18 +907,17 @@ app.put('/api/restock/:id', async (req: Request, res: Response) => {
         const prod = prodCheck.rows[0];
         const unitCost = safeFloat(prod.cost_price, 0);
         const totalCost = roundMoney(qty * unitCost);
-        const newId = `item-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
         const insertRes = await pool.query(`
-          INSERT INTO restock_items (id, product_id, barcode, order_quantity, unit_cost, total_cost, scanned_at, note, status)
-          VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP, $7, $8)
+          INSERT INTO restock_items (product_id, barcode, order_quantity, unit_cost, total_cost, scanned_at, note, status)
+          VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $6, $7)
           ON CONFLICT (product_id) DO UPDATE SET
             order_quantity = EXCLUDED.order_quantity,
             total_cost = EXCLUDED.total_cost,
             note = COALESCE(EXCLUDED.note, restock_items.note),
             status = COALESCE(EXCLUDED.status, restock_items.status)
           RETURNING id;
-        `, [newId, prod.id, prod.barcode, qty, unitCost, totalCost, note || null, status || 'pending']);
-        const settledId = insertRes.rows.length > 0 ? insertRes.rows[0].id : newId;
+        `, [prod.id, prod.barcode, qty, unitCost, totalCost, note || null, status || 'pending']);
+        const settledId = insertRes.rows.length > 0 ? insertRes.rows[0].id : null;
         return res.json({ success: true, id: settledId, orderQuantity: qty, totalCost, note, status });
       }
       return res.status(404).json({ error: 'Item not found' });
@@ -948,12 +964,15 @@ app.post('/api/restock/batch', async (req: Request, res: Response) => {
       const qty = Math.max(0, safeInt(item.orderQuantity, 0));
       const unitCost = safeFloat(prod.cost_price, 0);
       const totalCost = roundMoney(qty * unitCost);
-      const id = item.id || `item-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      const explicitId = item.id && !String(item.id).startsWith('item-') ? String(item.id) : null;
 
       await client.query(`
         INSERT INTO restock_items (
           id, product_id, barcode, order_quantity, unit_cost, total_cost, scanned_at, note, status
-        ) VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP, $7, $8)
+        ) VALUES (
+          CASE WHEN $1::text IS NOT NULL THEN $1::text ELSE nextval('restock_items_id_seq')::text END,
+          $2, $3, $4, $5, $6, CURRENT_TIMESTAMP, $7, $8
+        )
         ON CONFLICT (product_id) DO UPDATE SET
           order_quantity = EXCLUDED.order_quantity,
           total_cost = ROUND(
@@ -962,7 +981,7 @@ app.post('/api/restock/batch', async (req: Request, res: Response) => {
           ),
           note = COALESCE(EXCLUDED.note, restock_items.note),
           status = COALESCE(EXCLUDED.status, restock_items.status);
-      `, [id, prod.id, prod.barcode, qty, unitCost, totalCost, item.note || null, item.status || 'pending']);
+      `, [explicitId, prod.id, prod.barcode, qty, unitCost, totalCost, item.note || null, item.status || 'pending']);
       syncedCount++;
     }
     await client.query('COMMIT');

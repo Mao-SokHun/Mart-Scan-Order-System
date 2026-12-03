@@ -251,7 +251,7 @@ export const App: React.FC = () => {
           api.getProducts(),
           api.getRestockItems()
         ]);
-        if (dbProducts && dbProducts.length > 0) {
+        if (Array.isArray(dbProducts)) {
           setProducts(dbProducts);
           saveProducts(dbProducts);
         }
@@ -301,7 +301,7 @@ export const App: React.FC = () => {
       });
       if (health.connected) {
         api.getProducts().then(dbProds => {
-          if (dbProds && dbProds.length > 0) {
+          if (Array.isArray(dbProds)) {
             setProducts(dbProds);
             saveProducts(dbProds);
           }
@@ -336,9 +336,7 @@ export const App: React.FC = () => {
   }, [restockItems]);
 
   useEffect(() => {
-    if (products.length > 0) {
-      saveProducts(products);
-    }
+    saveProducts(products);
   }, [products]);
 
   const highlightItemTemporarily = useCallback((id: string) => {
