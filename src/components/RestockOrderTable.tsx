@@ -17,6 +17,7 @@ interface RestockOrderTableProps {
   onClearAll: () => void;
   onExportExcel: (itemsToExport: RestockItem[], orderDay: OrderDay, supplierFilter?: string) => void;
   onExportSimplePO?: (itemsToExport: RestockItem[], supplierFilter?: string) => void;
+  onExportPOTemplateExcel?: (itemsToExport: RestockItem[], supplierFilter?: string) => void;
   onCopyToTelegram: (itemsToExport: RestockItem[], orderDay: OrderDay, supplierFilter?: string) => void | boolean | Promise<boolean>;
   onOpenTelegramModal?: (itemsToExport: RestockItem[], orderDay: OrderDay, supplierFilter?: string) => void;
   onOpenPrintPO: (supplierFilter?: string) => void;
@@ -31,6 +32,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
   onClearAll,
   onExportExcel,
   onExportSimplePO,
+  onExportPOTemplateExcel,
   onCopyToTelegram,
   onOpenTelegramModal,
   onOpenPrintPO,
@@ -236,7 +238,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
   const handleOpenPOPdfWithValidation = () => {
     if (filteredItems.length === 0) return;
     const hasSomePositiveQty = filteredItems.some(i => (i.orderQuantity || 0) > 0);
-    if (zeroQtyCount > 0 && !hasSomePositiveQty) {
+    if (!hasSomePositiveQty && zeroQtyCount > 0) {
       setConfirmDialog({
         isOpen: true,
         title: 'មិនទាន់មានទំនិញបញ្ចូលចំនួនទិញទេ',
@@ -258,6 +260,32 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
       return;
     }
     onOpenPrintPO(supplierFilter);
+  };
+
+  const handleExportPOTemplateExcelWithValidation = () => {
+    if (filteredItems.length === 0 || !onExportPOTemplateExcel) return;
+    if (zeroQtyCount > 0) {
+      setConfirmDialog({
+        isOpen: true,
+        title: 'មានទំនិញមិនទាន់បញ្ចូលចំនួនទិញ',
+        type: 'warning',
+        message: (
+          <span>
+            មានទំនិញចំនួន <strong className="text-amber-600 font-bold">{zeroQtyCount} មុខ</strong> មិនទាន់បានបញ្ចូលចំនួនទិញ (ចំនួន = 0)!
+          </span>
+        ),
+        submessage: 'តើ Admin ចង់បន្ត Export Excel (PO Template) ដែរឬទេ?',
+        confirmText: 'បន្ត Export PO Excel',
+        cancelText: 'ត្រឡប់ក្រោយ',
+        confirmButtonColor: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+        onConfirm: () => {
+          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+          onExportPOTemplateExcel(filteredItems, supplierFilter);
+        }
+      });
+      return;
+    }
+    onExportPOTemplateExcel(filteredItems, supplierFilter);
   };
 
   // Safe removal with custom confirmation modal if quantity has already been counted
@@ -435,6 +463,18 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
                     <span>Telegram</span>
                   </button>
 
+                  {onExportPOTemplateExcel && (
+                    <button
+                      onClick={handleExportPOTemplateExcelWithValidation}
+                      disabled={filteredItems.length === 0}
+                      className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed text-amber-800 border border-amber-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-95"
+                      title="ទាញយក Excel PO តាមទម្រង់ Vendor / Product / Quantity / Taxes"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Excel (PO)</span>
+                    </button>
+                  )}
+
                   <button
                     onClick={handleOpenPOPdfWithValidation}
                     disabled={filteredItems.length === 0}
@@ -505,23 +545,34 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
                     </button>
                   </div>
 
-                  {/* Row 2: Two Prominent Full-Width Export Buttons */}
-                  <div className="grid grid-cols-2 gap-2">
+                  {/* Row 2: Prominent Mobile Export Buttons (Excel Plan, Excel PO, Telegram) */}
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       onClick={handleExportWithValidation}
                       disabled={filteredItems.length === 0}
-                      className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
+                      className="py-2.5 px-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 shadow-sm active:scale-95 transition"
                     >
-                      <FileSpreadsheet className="w-4 h-4" />
-                      <span>Excel ({orderDay})</span>
+                      <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">Plan ({orderDay})</span>
                     </button>
+
+                    {onExportPOTemplateExcel && (
+                      <button
+                        onClick={handleExportPOTemplateExcelWithValidation}
+                        disabled={filteredItems.length === 0}
+                        className="py-2.5 px-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 shadow-sm active:scale-95 transition"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Excel (PO)</span>
+                      </button>
+                    )}
 
                     <button
                       onClick={handleTelegramClick}
                       disabled={filteredItems.length === 0}
-                      className="py-2.5 px-3 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
+                      className="py-2.5 px-2 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 disabled:opacity-50 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 shadow-sm active:scale-95 transition"
                     >
-                      <Send className="w-4 h-4" />
+                      <Send className="w-3.5 h-3.5 shrink-0" />
                       <span>Telegram</span>
                     </button>
                   </div>

@@ -9,6 +9,7 @@ import {
 import { 
   exportDailyPlanExcel, 
   exportToSimplePOExcel, 
+  exportPOTemplateExcel,
   copyToTelegramClipboard,
   OrderDay,
   getCurrentDayOfWeek
@@ -1072,6 +1073,11 @@ export const App: React.FC = () => {
           onExportSimplePO={(itemsToExport, filter) => {
             const ok = exportToSimplePOExcel(itemsToExport, filter);
             if (ok) showToast('បានទាញយកបញ្ជីកុម្ម៉ង់ PO ជា Excel រួចរាល់', 'success');
+            return ok;
+          }}
+          onExportPOTemplateExcel={(itemsToExport, filter) => {
+            const ok = exportPOTemplateExcel(itemsToExport, { supplierFilter: filter });
+            if (ok) showToast('បានទាញយក Excel PO (Template) រួចរាល់', 'success');
             return ok;
           }}
           onCopyToTelegram={async (itemsToExport, day, filter) => {
