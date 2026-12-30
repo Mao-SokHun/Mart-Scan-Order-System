@@ -4,7 +4,7 @@ import { OrderDay, getCurrentDayOfWeek } from '../utils/export';
 import { CustomSelect, SelectOption } from './ui/CustomSelect';
 import { ConfirmModal } from './ui/ConfirmModal';
 import { 
-  Trash2, Plus, Minus, FileSpreadsheet, Printer, 
+  Trash2, Plus, Minus, FileSpreadsheet, Printer, FileDown,
   Send, Search, Filter, ShoppingBag, AlertTriangle, 
   Check, Phone, AlertCircle, Calendar, X, Pencil 
 } from 'lucide-react';
@@ -19,7 +19,7 @@ interface RestockOrderTableProps {
   onExportSimplePO?: (itemsToExport: RestockItem[], supplierFilter?: string) => void;
   onCopyToTelegram: (itemsToExport: RestockItem[], orderDay: OrderDay, supplierFilter?: string) => void | boolean | Promise<boolean>;
   onOpenTelegramModal?: (itemsToExport: RestockItem[], orderDay: OrderDay, supplierFilter?: string) => void;
-  onOpenPrintPO: () => void;
+  onOpenPrintPO: (supplierFilter?: string) => void;
   onEditProduct?: (product: Product) => void;
 }
 
@@ -233,6 +233,33 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
     }
   };
 
+  const handleOpenPOPdfWithValidation = () => {
+    if (filteredItems.length === 0) return;
+    const hasSomePositiveQty = filteredItems.some(i => (i.orderQuantity || 0) > 0);
+    if (zeroQtyCount > 0 && !hasSomePositiveQty) {
+      setConfirmDialog({
+        isOpen: true,
+        title: 'មិនទាន់មានទំនិញបញ្ចូលចំនួនទិញទេ',
+        type: 'warning',
+        message: (
+          <span>
+            ទំនិញទាំង <strong className="text-amber-600 font-bold">{zeroQtyCount} មុខ</strong> នៅមានចំនួន 0 នៅឡើយ!
+          </span>
+        ),
+        submessage: 'តើ Admin ចង់បន្តបើកផ្ទាំង Export PDF (PO Template) ដែរឬទេ?',
+        confirmText: 'បើក Export PDF',
+        cancelText: 'ត្រឡប់ក្រោយ',
+        confirmButtonColor: 'bg-rose-600 hover:bg-rose-700 text-white',
+        onConfirm: () => {
+          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+          onOpenPrintPO(supplierFilter);
+        }
+      });
+      return;
+    }
+    onOpenPrintPO(supplierFilter);
+  };
+
   // Safe removal with custom confirmation modal if quantity has already been counted
   const handleSafeRemove = (item: RestockItem) => {
     if (item.orderQuantity > 0) {
@@ -409,7 +436,17 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
                   </button>
 
                   <button
-                    onClick={onOpenPrintPO}
+                    onClick={handleOpenPOPdfWithValidation}
+                    disabled={filteredItems.length === 0}
+                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs transition active:scale-95"
+                    title="Export PO ជាឯកសារ PDF តាមទម្រង់ Template"
+                  >
+                    <FileDown className="w-3.5 h-3.5" />
+                    <span>PDF (PO)</span>
+                  </button>
+
+                  <button
+                    onClick={() => onOpenPrintPO(supplierFilter)}
                     disabled={filteredItems.length === 0}
                     className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition active:scale-95"
                     title="បោះពុម្ពសន្លឹកបញ្ជាទិញ (Print Purchase Order)"
@@ -444,13 +481,21 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
                       />
                     </div>
                     <button
-                      onClick={onOpenPrintPO}
+                      onClick={handleOpenPOPdfWithValidation}
                       disabled={filteredItems.length === 0}
-                      className="px-3 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1 shrink-0 active:scale-95"
+                      className="px-2.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95"
+                      title="Export PO ជា PDF តាមទម្រង់ Template"
+                    >
+                      <FileDown className="w-3.5 h-3.5" />
+                      <span>PDF</span>
+                    </button>
+                    <button
+                      onClick={() => onOpenPrintPO(supplierFilter)}
+                      disabled={filteredItems.length === 0}
+                      className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1 shrink-0 active:scale-95"
                       title="បោះពុម្ពសន្លឹកបញ្ជាទិញ"
                     >
                       <Printer className="w-3.5 h-3.5" />
-                      <span>Print</span>
                     </button>
                     <button
                       onClick={onClearAll}

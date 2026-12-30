@@ -47,6 +47,7 @@ export const App: React.FC = () => {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
   const [isPrintPOOpen, setIsPrintPOOpen] = useState(false);
+  const [poModalSupplierFilter, setPoModalSupplierFilter] = useState<string>('all');
   const [isImportExcelOpen, setIsImportExcelOpen] = useState(false);
   const [isTelegramModalOpen, setIsTelegramModalOpen] = useState(false);
   const [telegramModalDay, setTelegramModalDay] = useState<OrderDay>(getCurrentDayOfWeek());
@@ -1083,7 +1084,10 @@ export const App: React.FC = () => {
             setTelegramModalSupplierFilter(filter || 'all');
             setIsTelegramModalOpen(true);
           }}
-          onOpenPrintPO={() => setIsPrintPOOpen(true)}
+          onOpenPrintPO={(filter) => {
+            setPoModalSupplierFilter(filter || 'all');
+            setIsPrintPOOpen(true);
+          }}
           onEditProduct={handleOpenEditProduct}
         />
       </main>
@@ -1168,11 +1172,13 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* Print Purchase Order Modal */}
+      {/* Print & Export PO Template Modal */}
       <PrintPurchaseOrderModal
         isOpen={isPrintPOOpen}
         onClose={() => setIsPrintPOOpen(false)}
         items={restockItems}
+        defaultSupplier={poModalSupplierFilter}
+        onShowToast={showToast}
       />
 
       {/* Telegram Direct Send Modal */}

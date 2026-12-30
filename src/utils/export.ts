@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx-js-style';
 import { RestockItem } from '../types';
+import { buildPOTemplateLines, POTemplateOptions } from './poTemplate';
 
 export type OrderDay = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
 
@@ -789,6 +790,86 @@ export const exportToSimplePOExcel = (items: RestockItem[], supplierFilter?: str
   const dateStr = new Date().toISOString().split('T')[0];
   const filename = `PO_Order_List_${dateStr}.xlsx`;
   XLSX.writeFile(workbook, filename);
+  return true;
+};
+
+/**
+ * Export Purchase Order as Excel matching the exact 4-column Odoo PO Template:
+ * Vendor (#FEF2CB on first row of vendor group) | Order Lines/Product/Name | Order Lines/Quantity (#FFFF00) | Order Lines/Taxes (#FFFF00)
+ */
+export const exportPOTemplateExcel = (
+  items: RestockItem[],
+  options: POTemplateOptions = {}
+): boolean => {
+  const lines = buildPOTemplateLines(items, options);
+  if (lines.length === 0) return false;
+
+  const headers = [
+    'Vendor',
+    'Order Lines/Product/Name',
+    'Order Lines/Quantity',
+    'Order Lines/Taxes',
+  ];
+
+  const rows = lines.map((line) => ({
+    'Vendor': line.vendorDisplay,
+    'Order Lines/Product/Name': line.productCode,
+    'Order Lines/Quantity': line.quantity,
+    'Order Lines/Taxes': line.taxes,
+  }));
+
+  const ws = XLSX.utils.json_to_sheet(rows, { header: headers });
+  ws['!cols'] = [
+    { wch: 30 },
+    { wch: 24 },
+    { wch: 20 },
+    { wch: 38 },
+  ];
+
+  const range = XLSX.utils.decode_range(ws['!ref'] || 'A1:D1');
+  for (let R = range.s.r; R <= range.e.r; R++) {
+    for (let C = range.s.c; C <= range.e.c; C++) {
+      const addr = XLSX.utils.encode_cell({ r: R, c: C });
+      if (!ws[addr]) ws[addr] = { t: 's', v: '' };
+      const cell = ws[addr];
+
+      if (R === 0) {
+        cell.s = {
+          fill: { fgColor: { rgb: 'F1F5F9' }, patternType: 'solid' },
+          font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '000000' } },
+          alignment: { vertical: 'center', horizontal: C === 2 ? 'center' : 'left' },
+          border: BORDER_THIN,
+        };
+      } else {
+        const line = lines[R - 1];
+        const useHighlight = options.highlightTemplateCells !== false;
+        let fill: any = undefined;
+        if (useHighlight) {
+          if (C === 0 && line?.isFirstInVendorGroup && line.vendorDisplay) {
+            fill = { fgColor: { rgb: 'FEF2CB' }, patternType: 'solid' };
+          } else if (C === 2 || C === 3) {
+            fill = { fgColor: { rgb: 'FFFF00' }, patternType: 'solid' };
+          }
+        }
+        cell.s = {
+          fill,
+          font: { name: 'Calibri', sz: 11, bold: C === 0 || C === 2, color: { rgb: '000000' } },
+          alignment: { vertical: 'center', horizontal: C === 2 ? 'right' : 'left' },
+          border: BORDER_THIN,
+        };
+      }
+    }
+  }
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+
+  const dateStr = new Date().toISOString().split('T')[0];
+  const vendorPart =
+    options.supplierFilter && options.supplierFilter !== 'all'
+      ? `_${options.supplierFilter.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 24)}`
+      : '';
+  XLSX.writeFile(wb, `PO_Template${vendorPart}_${dateStr}.xlsx`);
   return true;
 };
 

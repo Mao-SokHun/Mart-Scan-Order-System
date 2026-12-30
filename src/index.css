@@ -49,6 +49,10 @@
     margin: 1cm;
     size: auto;
   }
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   body, html {
     background: white !important;
     color: black !important;
