@@ -8,12 +8,12 @@ import {
 } from './utils/storage';
 import { 
   exportDailyPlanExcel, 
-  exportToSimplePOExcel, 
   exportPOTemplateExcel,
   copyToTelegramClipboard,
   OrderDay,
   getCurrentDayOfWeek
 } from './utils/export';
+import { exportPOTemplatePdf } from './utils/poTemplate';
 import { sound } from './utils/audio';
 import { normalizeBarcode, findMatchingProductByBarcode } from './utils/barcode';
 import { useBarcodeGun } from './hooks/useBarcodeGun';
@@ -1138,15 +1138,35 @@ export const App: React.FC = () => {
             if (ok) showToast(`បានទាញយក Daily Plan (${day}) ជា Excel រួចរាល់`, 'success');
             return ok;
           }}
-          onExportSimplePO={(itemsToExport, filter) => {
-            const ok = exportToSimplePOExcel(itemsToExport, filter);
-            if (ok) showToast('បានទាញយកបញ្ជីកុម្ម៉ង់ PO ជា Excel រួចរាល់', 'success');
-            return ok;
-          }}
           onExportPOTemplateExcel={(itemsToExport, filter) => {
             const ok = exportPOTemplateExcel(itemsToExport, { supplierFilter: filter });
             if (ok) showToast('បានទាញយក Excel PO (Template) រួចរាល់', 'success');
             return ok;
+          }}
+          onExportPOTemplatePdf={async (itemsToExport, filter) => {
+            try {
+              let martName = 'MART KHMER EXPRESS';
+              let martPhone = '012 888 999 / 098 777 666';
+              let martAddress = 'រាជធានីភ្នំពេញ, កម្ពុជា';
+              try {
+                martName = localStorage.getItem('mart_po_store_name') || martName;
+                martPhone = localStorage.getItem('mart_po_store_phone') || martPhone;
+                martAddress = localStorage.getItem('mart_po_store_address') || martAddress;
+              } catch {}
+              const res = await exportPOTemplatePdf(itemsToExport, {
+                martName,
+                martPhone,
+                martAddress,
+                supplierFilter: filter,
+              });
+              if (res.success) {
+                showToast(`បានទាញយក PDF "${res.filename}" (${res.pageCount} ទំព័រ) រួចរាល់!`, 'success');
+              }
+              return res.success;
+            } catch (err: any) {
+              showToast(`មិនអាចទាញយក PDF បានទេ: ${err?.message || 'Error'}`, 'error');
+              return false;
+            }
           }}
           onCopyToTelegram={async (itemsToExport, day, filter) => {
             const ok = await copyToTelegramClipboard(itemsToExport, day, filter);
