@@ -1226,17 +1226,19 @@ app.get('/api/telegram/info', async (req: Request, res: Response) => {
   }
 });
 
-// 15. GET Telegram recent updates (Auto-detect user or group chat IDs)
+// 15. GET Telegram recent updates (Auto-detect user or group chat IDs, with per-device deep-link matching)
 app.get('/api/telegram/updates', async (req: Request, res: Response) => {
   try {
     const token = (req.query.token as string) || DEFAULT_TELEGRAM_BOT_TOKEN;
+    const linkCode = typeof req.query.linkCode === 'string' ? req.query.linkCode.trim() : '';
     if (!token) {
       return res.status(503).json({ ok: false, error: 'TELEGRAM_BOT_TOKEN មិនទាន់ត្រូវបានកំណត់ក្នុង Environment Variables ទេ' });
     }
     const botMeta = await resolveTelegramBotIdentity(token);
     const chatsMap = new Map<string, any>();
+    let matchedChatId: string | null = null;
 
-    // 1. Seed with previously known chats from database so older interactions are never lost
+    // 1. Seed with previously known chats and saved linkCode bindings from database
     try {
       const dbRow = await pool.query("SELECT value FROM app_settings WHERE key = 'telegram_known_chats' LIMIT 1;");
       if (dbRow.rows.length > 0 && dbRow.rows[0].value) {
@@ -1245,6 +1247,12 @@ app.get('/api/telegram/updates', async (req: Request, res: Response) => {
           for (const c of cachedChats) {
             if (c && c.id) chatsMap.set(String(c.id), c);
           }
+        }
+      }
+      if (linkCode) {
+        const linkRow = await pool.query('SELECT value FROM app_settings WHERE key = $1 LIMIT 1;', [`tg_link_${linkCode.slice(0, 48)}`]);
+        if (linkRow.rows.length > 0 && linkRow.rows[0].value) {
+          matchedChatId = String(linkRow.rows[0].value);
         }
       }
     } catch (dbErr) {
@@ -1273,6 +1281,27 @@ app.get('/api/telegram/updates', async (req: Request, res: Response) => {
             : (`${from?.first_name || chat.first_name || ''} ${from?.last_name || chat.last_name || ''}`.trim() || chat.username || `User ${chat.id}`);
 
           const msgDate = msg?.date ? new Date(msg.date * 1000).toISOString() : new Date().toISOString();
+          const rawText = typeof msg?.text === 'string' ? msg.text.trim() : '';
+
+          // Detect /start <linkCode> deep-link pairing from this user's personal device
+          if (linkCode && rawText.startsWith('/start ')) {
+            const payload = rawText.slice(7).trim();
+            if (payload === linkCode) {
+              matchedChatId = chatIdStr;
+              try {
+                await pool.query(
+                  `INSERT INTO app_settings (key, value, updated_at)
+                   VALUES ($1, $2, CURRENT_TIMESTAMP)
+                   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP;`,
+                  [`tg_link_${linkCode.slice(0, 48)}`, chatIdStr]
+                );
+              } catch {}
+            }
+          }
+
+          const friendlyText = rawText.startsWith('/start link_')
+            ? '🔗 បានភ្ជាប់ Bot ផ្ទាល់ខ្លួន'
+            : rawText || (msg?.document ? '📎 Document' : msg?.photo ? '📷 Photo' : 'Joined/Started');
 
           if (!chatsMap.has(chatIdStr) || new Date(msgDate) > new Date(chatsMap.get(chatIdStr).lastActive)) {
             chatsMap.set(chatIdStr, {
@@ -1281,7 +1310,7 @@ app.get('/api/telegram/updates', async (req: Request, res: Response) => {
               name: displayName,
               username: chat.username || from?.username || '',
               lastActive: msgDate,
-              lastText: msg?.text || (msg?.document ? '📎 Document' : msg?.photo ? '📷 Photo' : 'Joined/Started')
+              lastText: friendlyText
             });
           }
         }
@@ -1311,12 +1340,15 @@ app.get('/api/telegram/updates', async (req: Request, res: Response) => {
       }
     }
 
+    const matchedChat = matchedChatId ? chats.find(c => c.id === matchedChatId) || null : null;
+
     res.json({
       ok: true,
       botUsername: botMeta.username,
       botLink: botMeta.username ? `https://t.me/${botMeta.username}` : '',
       chatsCount: chats.length,
-      chats
+      chats,
+      matchedChat
     });
   } catch (err: any) {
     res.status(500).json({ ok: false, error: err.message });

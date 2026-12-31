@@ -48,6 +48,18 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [botUsername, setBotUsername] = useState<string>('');
   const [botLink, setBotLink] = useState<string>('');
+  const [waitingForPair, setWaitingForPair] = useState<boolean>(false);
+  const [deviceLinkCode, setDeviceLinkCode] = useState<string>(() => {
+    try {
+      const existing = localStorage.getItem('mart_tg_device_link_code');
+      if (existing && /^[a-zA-Z0-9_-]{8,32}$/.test(existing)) return existing;
+      const created = `link_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem('mart_tg_device_link_code', created);
+      return created;
+    } catch {
+      return `link_${Math.random().toString(36).slice(2, 10)}`;
+    }
+  });
 
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
@@ -61,9 +73,12 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
 
   const totalQty = filteredItems.reduce((acc, curr) => acc + (curr.orderQuantity || 0), 0);
 
-  // Initialize modal state strictly when opened & auto-fetch active Telegram chats (Personal first)
+  // Initialize modal state strictly when opened & auto-fetch active Telegram chats (per-device)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setWaitingForPair(false);
+      return;
+    }
 
     setSendSuccess(false);
     setErrorMessage(null);
@@ -80,10 +95,10 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
       setChatId(savedId);
     }
 
-    // Fetch live bot info + updates automatically so user's personal account appears immediately
+    // Fetch live bot info + updates (including checking if this device paired via ?start=link_...)
     Promise.all([
       api.getTelegramSettings().catch(() => null),
-      api.getTelegramUpdates().catch(() => null)
+      api.getTelegramUpdates(deviceLinkCode).catch(() => null)
     ]).then(([settings, updates]) => {
       const resolvedBotUser = updates?.botUsername || settings?.botUsername || '';
       const resolvedBotLink = updates?.botLink || settings?.botLink || '';
@@ -93,30 +108,17 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
       const allChats = updates?.chats || [];
       if (allChats.length > 0) {
         setDetectedChats(allChats);
+      }
 
-        const personalChats = allChats.filter(c => c.type === 'private');
-        const preferredList = personalChats.length > 0 ? personalChats : allChats;
-
-        // If nothing is saved yet, or if saved chat is a group while personal accounts exist, select the first personal account
-        const savedMatchesKnown = allChats.some(
-          c => c.id === savedId || (c.username && `@${c.username}`.toLowerCase() === savedUser.toLowerCase())
-        );
-
-        if ((!savedUser && !savedId) || (savedId.startsWith('-') && personalChats.length > 0)) {
-          const pick = preferredList[0];
-          const display = pick.username ? `@${pick.username}` : pick.name;
-          setUsernameInput(display);
-          setChatId(pick.id);
-          localStorage.setItem('mart_telegram_username', display);
-          localStorage.setItem('mart_scan_telegram_chat_id', pick.id);
-          api.saveTelegramSettings(pick.id).catch(() => {});
-        } else if (!savedMatchesKnown && settings?.chatId && !savedId) {
-          setChatId(settings.chatId);
-          localStorage.setItem('mart_scan_telegram_chat_id', settings.chatId);
-        }
-      } else if (!savedId && settings?.chatId) {
-        setChatId(settings.chatId);
-        localStorage.setItem('mart_scan_telegram_chat_id', settings.chatId);
+      // Only auto-bind this browser when THIS exact device's deep-link pairing completed
+      // (never hijack a brand new user's screen with another person's account!)
+      if (!savedUser && !savedId && updates?.matchedChat) {
+        const mc = updates.matchedChat;
+        const display = mc.username ? `@${mc.username}` : mc.name;
+        setUsernameInput(display);
+        setChatId(mc.id);
+        localStorage.setItem('mart_telegram_username', display);
+        localStorage.setItem('mart_scan_telegram_chat_id', mc.id);
       }
     });
 
@@ -125,7 +127,39 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
+  }, [isOpen, deviceLinkCode]);
+
+  // Poll briefly while user clicks "Open Bot" so tapping START in their Telegram pairs THIS browser automatically
+  useEffect(() => {
+    if (!isOpen || !waitingForPair) return;
+
+    let cancelled = false;
+    const pollPair = async () => {
+      try {
+        const res = await api.getTelegramUpdates(deviceLinkCode);
+        if (cancelled) return;
+        if (res.chats) setDetectedChats(res.chats);
+        if (res.matchedChat) {
+          const mc = res.matchedChat;
+          const display = mc.username ? `@${mc.username}` : mc.name;
+          setUsernameInput(display);
+          setChatId(mc.id);
+          localStorage.setItem('mart_telegram_username', display);
+          localStorage.setItem('mart_scan_telegram_chat_id', mc.id);
+          setWaitingForPair(false);
+          setErrorMessage(null);
+          sound.playSuccess();
+          onShowToast(`✅ បានភ្ជាប់គណនី Telegram របស់អ្នក (${mc.name}) ជោគជ័យ!`, 'success');
+        }
+      } catch {}
+    };
+
+    const timer = setInterval(pollPair, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isOpen, waitingForPair, deviceLinkCode, onShowToast]);
 
   if (!isOpen) return null;
 
@@ -134,26 +168,22 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
     setIsDetecting(true);
     setErrorMessage(null);
     try {
-      const res = await api.getTelegramUpdates();
+      const res = await api.getTelegramUpdates(deviceLinkCode);
       if (res.botUsername) setBotUsername(res.botUsername);
       if (res.botLink) setBotLink(res.botLink);
+      if (res.matchedChat) {
+        const mc = res.matchedChat;
+        const display = mc.username ? `@${mc.username}` : mc.name;
+        setUsernameInput(display);
+        setChatId(mc.id);
+        localStorage.setItem('mart_telegram_username', display);
+        localStorage.setItem('mart_scan_telegram_chat_id', mc.id);
+        setWaitingForPair(false);
+      }
       if (res.chats && res.chats.length > 0) {
         setDetectedChats(res.chats);
         setShowDetectedList(true);
-
-        const visibleMatches = personalOnly
-          ? res.chats.filter(c => c.type === 'private')
-          : res.chats;
-        if (!usernameInput || (personalOnly && chatId.startsWith('-') && visibleMatches.length > 0)) {
-          const first = visibleMatches[0] || res.chats[0];
-          const display = first.username ? `@${first.username}` : first.name;
-          setUsernameInput(display);
-          setChatId(first.id);
-          localStorage.setItem('mart_telegram_username', display);
-          localStorage.setItem('mart_scan_telegram_chat_id', first.id);
-          api.saveTelegramSettings(first.id).catch(() => {});
-        }
-        onShowToast(`រកឃើញ User ចំនួន ${res.chats.length} ដែលបានទាក់ទងមក Bot!`, 'success');
+        onShowToast(`រកឃើញគណនីចំនួន ${res.chats.length} ដែលបានភ្ជាប់ Bot! សូមចុចជ្រើសគណនីរបស់អ្នក`, 'success');
       } else {
         setDetectedChats([]);
         setShowDetectedList(false);
@@ -350,12 +380,13 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
               </div>
               {botLink ? (
                 <a
-                  href={botLink}
+                  href={`${botLink}?start=${deviceLinkCode}`}
                   target="_blank"
                   rel="noreferrer"
+                  onClick={() => setWaitingForPair(true)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm transition active:scale-95"
                 >
-                  <span>បើក Bot ក្នុង Telegram</span>
+                  <span>{waitingForPair ? 'កំពុងរង់ចាំ Start...' : 'ភ្ជាប់ Telegram ខ្ញុំ'}</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               ) : (
@@ -365,7 +396,16 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
               )}
             </div>
             <div className="text-[11px] text-slate-600 leading-relaxed bg-white/70 p-2.5 rounded-xl border border-sky-100/60">
-              💡 <b>របៀបប្រើ៖</b> សូមចុច <b>"បើក Bot ក្នុង Telegram"</b> រួចចុច <b>START</b> លើ Bot{botUsername ? ` (@${botUsername})` : ''}។ បន្ទាប់មកចុចប៊ូតុង <b>"រក Username ស្វ័យប្រវត្តិ"</b> ខាងក្រោម ដើម្បីជ្រើសរើស Username របស់អ្នកភ្លាមៗ!
+              {waitingForPair ? (
+                <span className="text-sky-700 font-semibold flex items-center gap-1.5">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>សូមចុច <b>START</b> នៅក្នុង Telegram របស់អ្នក — ប្រព័ន្ធនឹងភ្ជាប់គណនីផ្ទាល់ខ្លួនរបស់អ្នកដោយស្វ័យប្រវត្តិ!</span>
+                </span>
+              ) : (
+                <span>
+                  💡 <b>សម្រាប់អ្នកប្រើគ្រប់រូប (Personal Account):</b> អ្នកណាក៏អាចប្រើ Telegram ផ្ទាល់ខ្លួនបានដែរ — គ្រាន់តែចុច <b>"ភ្ជាប់ Telegram ខ្ញុំ"</b> រួចចុច <b>START</b> លើ Telegram របស់អ្នក នោះគណនីអ្នកនឹងលោតចូលដោយស្វ័យប្រវត្តិ!
+                </span>
+              )}
             </div>
           </div>
 
@@ -452,7 +492,7 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
                     setChatId(val.trim());
                   }
                 }}
-                placeholder="ឧ. @sokhun_MSH ឬចុចឈ្មោះគណនីខាងលើ"
+                placeholder="ឧ. @username របស់អ្នក ឬចុច «ភ្ជាប់ Telegram ខ្ញុំ» ខាងលើ"
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-sky-500 focus:ring-2 focus:ring-sky-100 text-xs sm:text-sm font-semibold text-slate-800 placeholder:text-slate-400 placeholder:font-normal outline-none transition font-sans"
               />
               {usernameInput && (
@@ -461,8 +501,14 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
                   onClick={() => {
                     setUsernameInput('');
                     setChatId('');
-                    localStorage.removeItem('mart_telegram_username');
-                    localStorage.removeItem('mart_scan_telegram_chat_id');
+                    setWaitingForPair(false);
+                    const freshCode = `link_${Math.random().toString(36).slice(2, 10)}`;
+                    setDeviceLinkCode(freshCode);
+                    try {
+                      localStorage.removeItem('mart_telegram_username');
+                      localStorage.removeItem('mart_scan_telegram_chat_id');
+                      localStorage.setItem('mart_tg_device_link_code', freshCode);
+                    } catch {}
                   }}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
                 >

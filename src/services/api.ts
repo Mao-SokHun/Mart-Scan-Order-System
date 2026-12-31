@@ -192,10 +192,18 @@ export const api = {
     }
   },
 
-  async getTelegramUpdates(): Promise<{
+  async getTelegramUpdates(linkCode?: string): Promise<{
     ok: boolean;
     botUsername?: string;
     botLink?: string;
+    matchedChat?: {
+      id: string;
+      type: string;
+      name: string;
+      username: string;
+      lastActive: string;
+      lastText?: string;
+    } | null;
     chats: Array<{
       id: string;
       type: string;
@@ -206,7 +214,8 @@ export const api = {
     }>;
     error?: string;
   }> {
-    const res = await fetch(`${API_BASE_URL}/telegram/updates`, { cache: 'no-store' });
+    const qs = linkCode ? `?linkCode=${encodeURIComponent(linkCode)}` : '';
+    const res = await fetch(`${API_BASE_URL}/telegram/updates${qs}`, { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || 'Failed to fetch Telegram updates');
