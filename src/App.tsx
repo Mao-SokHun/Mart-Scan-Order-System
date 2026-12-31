@@ -86,6 +86,7 @@ export const App: React.FC = () => {
   const debounceTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const pendingUpdatesRef = useRef<Map<string, number>>(new Map());
   const recentQuantityEditsRef = useRef<Map<string, { qty: number; timestamp: number }>>(new Map());
+  const itemEditVersionsRef = useRef<Map<string, number>>(new Map());
   const inFlightDeletesRef = useRef<Map<string, number>>(new Map()); // productId -> timestamp
   const inFlightScansRef = useRef<Map<string, RestockItem>>(new Map()); // productId -> optimistic item
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -113,88 +114,110 @@ export const App: React.FC = () => {
   }, []);
 
   // Merge authoritative DB restock rows with active local in-flight edits/scans/deletes
-  const reconcileWithDbRestock = useCallback((dbRestock: RestockItem[]) => {
-    const now = Date.now();
-    // Expire delete guards older than 6s (after server DELETE has safely settled)
-    for (const [key, ts] of inFlightDeletesRef.current.entries()) {
-      if (now - ts > 6000) inFlightDeletesRef.current.delete(key);
-    }
-
-    const offlineOps = getOfflineDirtyOps();
-    const offlineDeletedIds = new Set(
-      offlineOps.filter(o => o.type === 'delete').map(o => o.productId)
-    );
-
-    // Filter out items currently being deleted or queued offline for deletion
-    const filteredDb = dbRestock.filter(dbItem => {
-      const pid = dbItem.product?.id;
-      if (pid && (inFlightDeletesRef.current.has(pid) || offlineDeletedIds.has(pid))) return false;
-      if (inFlightDeletesRef.current.has(dbItem.id)) return false;
-      return true;
-    });
-
-    // Overlay active debounced user quantity edits & offline dirty edits
-    const offlineUpsertsMap = new Map(
-      offlineOps.filter(o => o.type === 'upsert' && o.item).map(o => [o.productId, o.item!])
-    );
-
-    const dbProductIds = new Set<string>();
-    const merged: RestockItem[] = filteredDb.map(dbItem => {
-      const pid = dbItem.product?.id;
-      if (pid) dbProductIds.add(pid);
-
-      const pendingQty =
-        (pid ? pendingUpdatesRef.current.get(pid) : undefined) ??
-        pendingUpdatesRef.current.get(dbItem.id);
-
-      const recentEdit = (pid ? recentQuantityEditsRef.current.get(pid) : undefined) ?? recentQuantityEditsRef.current.get(dbItem.id);
-      const isFreshEdit = recentEdit !== undefined && now - recentEdit.timestamp < 3500;
-
-      const effectiveQty = pendingQty !== undefined 
-        ? pendingQty 
-        : isFreshEdit 
-        ? recentEdit.qty 
-        : undefined;
-
-      if (effectiveQty !== undefined) {
-        const uc = dbItem.unitCost || 0;
-        return {
-          ...dbItem,
-          orderQuantity: effectiveQty,
-          totalCost: Math.round(effectiveQty * uc * 100) / 100
-        };
+  const reconcileWithDbRestock = useCallback(
+    (dbRestock: RestockItem[], capturedVersions?: Map<string, number>) => {
+      const now = Date.now();
+      // Expire delete guards older than 6s (after server DELETE has safely settled)
+      for (const [key, ts] of inFlightDeletesRef.current.entries()) {
+        if (now - ts > 6000) inFlightDeletesRef.current.delete(key);
       }
 
-      if (pid && offlineUpsertsMap.has(pid)) {
-        const offlineItem = offlineUpsertsMap.get(pid)!;
-        return {
-          ...dbItem,
-          orderQuantity: offlineItem.orderQuantity,
-          totalCost: offlineItem.totalCost
-        };
+      const offlineOps = getOfflineDirtyOps();
+      const offlineDeletedIds = new Set(
+        offlineOps.filter(o => o.type === 'delete').map(o => o.productId)
+      );
+
+      // Filter out items currently being deleted or queued offline for deletion
+      const filteredDb = dbRestock.filter(dbItem => {
+        const pid = dbItem.product?.id;
+        if (pid && (inFlightDeletesRef.current.has(pid) || offlineDeletedIds.has(pid))) return false;
+        if (inFlightDeletesRef.current.has(dbItem.id)) return false;
+        return true;
+      });
+
+      // Overlay active debounced user quantity edits & offline dirty edits
+      const offlineUpsertsMap = new Map(
+        offlineOps.filter(o => o.type === 'upsert' && o.item).map(o => [o.productId, o.item!])
+      );
+      const localItemsByPid = new Map<string, RestockItem>();
+      restockItemsRef.current.forEach(item => {
+        if (item.product?.id) localItemsByPid.set(item.product.id, item);
+      });
+
+      const dbProductIds = new Set<string>();
+      const merged: RestockItem[] = filteredDb.map(dbItem => {
+        const pid = dbItem.product?.id;
+        if (pid) dbProductIds.add(pid);
+
+        const pendingQty =
+          (pid ? pendingUpdatesRef.current.get(pid) : undefined) ??
+          pendingUpdatesRef.current.get(dbItem.id);
+
+        const recentEdit =
+          (pid ? recentQuantityEditsRef.current.get(pid) : undefined) ??
+          recentQuantityEditsRef.current.get(dbItem.id);
+        const isFreshEdit = recentEdit !== undefined && now - recentEdit.timestamp < 6000;
+
+        // If user edited this item AFTER GET /api/restock started, the DB snapshot is strictly stale!
+        const wasEditedDuringPoll = Boolean(
+          pid &&
+            capturedVersions &&
+            (itemEditVersionsRef.current.get(pid) || 0) !== (capturedVersions.get(pid) || 0)
+        );
+
+        const effectiveQty =
+          pendingQty !== undefined
+            ? pendingQty
+            : wasEditedDuringPoll
+            ? (localItemsByPid.get(pid!)?.orderQuantity ?? recentEdit?.qty)
+            : isFreshEdit
+            ? recentEdit.qty
+            : undefined;
+
+        if (effectiveQty !== undefined) {
+          const uc = dbItem.unitCost || 0;
+          return {
+            ...dbItem,
+            orderQuantity: effectiveQty,
+            totalCost: Math.round(effectiveQty * uc * 100) / 100
+          };
+        }
+
+        if (pid && offlineUpsertsMap.has(pid)) {
+          const offlineItem = offlineUpsertsMap.get(pid)!;
+          return {
+            ...dbItem,
+            orderQuantity: offlineItem.orderQuantity,
+            totalCost: offlineItem.totalCost
+          };
+        }
+
+        return dbItem;
+      });
+
+      // Preserve brand-new scans still in-flight to Neon DB or offline-queued upserts
+      for (const [pid, scanItem] of inFlightScansRef.current.entries()) {
+        if (!dbProductIds.has(pid) && !inFlightDeletesRef.current.has(pid)) {
+          const pendingQty =
+            pendingUpdatesRef.current.get(pid) ??
+            localItemsByPid.get(pid)?.orderQuantity ??
+            scanItem.orderQuantity;
+          merged.unshift({ ...scanItem, orderQuantity: pendingQty });
+          dbProductIds.add(pid);
+        }
+      }
+      for (const [pid, offItem] of offlineUpsertsMap.entries()) {
+        if (!dbProductIds.has(pid) && !inFlightDeletesRef.current.has(pid)) {
+          merged.unshift(offItem);
+          dbProductIds.add(pid);
+        }
       }
 
-      return dbItem;
-    });
-
-    // Preserve brand-new scans still in-flight to Neon DB or offline-queued upserts
-    for (const [pid, scanItem] of inFlightScansRef.current.entries()) {
-      if (!dbProductIds.has(pid) && !inFlightDeletesRef.current.has(pid)) {
-        const pendingQty = pendingUpdatesRef.current.get(pid) ?? scanItem.orderQuantity;
-        merged.unshift({ ...scanItem, orderQuantity: pendingQty });
-        dbProductIds.add(pid);
-      }
-    }
-    for (const [pid, offItem] of offlineUpsertsMap.entries()) {
-      if (!dbProductIds.has(pid) && !inFlightDeletesRef.current.has(pid)) {
-        merged.unshift(offItem);
-        dbProductIds.add(pid);
-      }
-    }
-
-    setRestockItems(merged);
-    saveRestockItems(merged);
-  }, []);
+      setRestockItems(merged);
+      saveRestockItems(merged);
+    },
+    []
+  );
 
   // Flush genuine offline-only mutations (never blind localStorage snapshots!)
   const flushOfflineDirtyOps = useCallback(async () => {
@@ -229,8 +252,9 @@ export const App: React.FC = () => {
     isSyncingRestockRef.current = true;
     try {
       await flushOfflineDirtyOps();
+      const capturedVersions = new Map(itemEditVersionsRef.current);
       const dbRestock = await api.getRestockItems();
-      reconcileWithDbRestock(dbRestock);
+      reconcileWithDbRestock(dbRestock, capturedVersions);
       if (!dbConnectedRef.current) {
         setDbStatus(prev => ({ ...prev, connected: true }));
       }
@@ -250,6 +274,7 @@ export const App: React.FC = () => {
 
       if (health.connected) {
         await flushOfflineDirtyOps();
+        const capturedVersions = new Map(itemEditVersionsRef.current);
         const [dbProducts, dbRestock] = await Promise.all([
           api.getProducts(),
           api.getRestockItems()
@@ -258,7 +283,7 @@ export const App: React.FC = () => {
           setProducts(dbProducts);
           saveProducts(dbProducts);
         }
-        reconcileWithDbRestock(dbRestock);
+        reconcileWithDbRestock(dbRestock, capturedVersions);
         if (showFeedbackToast) {
           showToast('បានទាញយកទិន្នន័យចុងក្រោយពី Database រួចរាល់', 'success');
         }
@@ -507,12 +532,15 @@ export const App: React.FC = () => {
     enabled: !isAddProductOpen && !isPrintPOOpen && !isCatalogOpen && !isCameraOpen && !isImportExcelOpen && !isTelegramModalOpen
   });
 
-  // Quantity updater with 250ms debouncing keyed consistently by immutable product.id
+  // Quantity updater with 180ms debouncing keyed consistently by immutable product.id
   const handleUpdateQuantity = useCallback((itemId: string, newQty: number) => {
     if (newQty < 0) return;
 
     const targetItem = restockItemsRef.current.find(i => i.id === itemId || i.product.id === itemId);
     const trackingKey = targetItem?.product?.id || itemId;
+
+    // Bump monotonic edit version so any in-flight GET /api/restock cannot clobber this value
+    itemEditVersionsRef.current.set(trackingKey, (itemEditVersionsRef.current.get(trackingKey) || 0) + 1);
 
     // Track active user keystroke by product.id so ID swap from temp->DB never races
     pendingUpdatesRef.current.set(trackingKey, newQty);
@@ -552,22 +580,28 @@ export const App: React.FC = () => {
 
     const timer = setTimeout(async () => {
       try {
+        const latestItem =
+          restockItemsRef.current.find(i => i.product?.id === trackingKey || i.id === itemId) || targetItem;
         if (typeof navigator === 'undefined' || navigator.onLine !== false) {
           const ok = await api.updateQuantity(
-            targetItem?.id || itemId,
+            latestItem?.id || itemId,
             newQty,
-            targetItem?.product?.id,
-            targetItem?.product?.barcode,
-            targetItem?.note
+            latestItem?.product?.id || trackingKey,
+            latestItem?.product?.barcode,
+            latestItem?.note
           );
           if (!ok) throw new Error('PUT restock returned error');
           removeOfflineDirtyOp(trackingKey);
+          // Refresh fresh-edit protection timestamp from DB commit completion time
+          if (pendingUpdatesRef.current.get(trackingKey) === newQty) {
+            recentQuantityEditsRef.current.set(trackingKey, { qty: newQty, timestamp: Date.now() });
+          }
         } else if (updatedItemForOffline) {
           upsertOfflineDirtyOp({
             type: 'upsert',
             productId: trackingKey,
-            barcode: targetItem?.product?.barcode,
-            item: updatedItemForOffline,
+            barcode: latestItem?.product?.barcode,
+            item: { ...updatedItemForOffline, orderQuantity: newQty },
             timestamp: Date.now()
           });
         }
@@ -578,7 +612,7 @@ export const App: React.FC = () => {
             type: 'upsert',
             productId: trackingKey,
             barcode: targetItem?.product?.barcode,
-            item: updatedItemForOffline,
+            item: { ...updatedItemForOffline, orderQuantity: newQty },
             timestamp: Date.now()
           });
         }
@@ -589,7 +623,7 @@ export const App: React.FC = () => {
           pendingUpdatesRef.current.delete(trackingKey);
         }
       }
-    }, 250);
+    }, 180);
 
     debounceTimersRef.current.set(trackingKey, timer);
   }, []);

@@ -902,13 +902,20 @@ app.put('/api/restock/:id', async (req: Request, res: Response) => {
     const { orderQuantity, note, status, productId, barcode } = req.body || {};
     const qty = Math.max(0, safeInt(orderQuantity, 0));
 
-    // Check if restock item exists by ID, product_id, or barcode
+    // Check if restock item exists prioritizing exact primary key id match first
+    // so matching restock_items.id never collides with another item's numeric product_id
     const check = await pool.query(
       `SELECT id, product_id, unit_cost FROM restock_items 
        WHERE id = $1 
-          OR product_id = $1 
           OR ($2::text IS NOT NULL AND product_id = $2)
           OR ($3::text IS NOT NULL AND LOWER(TRIM(barcode)) = LOWER(TRIM($3)))
+          OR product_id = $1
+       ORDER BY CASE
+         WHEN id = $1 THEN 0
+         WHEN ($2::text IS NOT NULL AND product_id = $2) THEN 1
+         WHEN ($3::text IS NOT NULL AND LOWER(TRIM(barcode)) = LOWER(TRIM($3))) THEN 2
+         ELSE 3
+       END ASC
        LIMIT 1;`,
       [id, productId ? String(productId).trim() : null, barcode ? String(barcode).trim() : null]
     );
@@ -1027,22 +1034,34 @@ app.post('/api/restock/batch', async (req: Request, res: Response) => {
   }
 });
 
-// 12. DELETE single item from restock list (supports deletion by item ID, product ID, or barcode)
+// 12. DELETE single item from restock list (strictly targets the single highest-priority matching row)
 app.delete('/api/restock/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const productId = req.query.productId ? String(req.query.productId).trim() : null;
     const barcode = req.query.barcode ? String(req.query.barcode).trim() : null;
 
-    await pool.query(
-      `DELETE FROM restock_items 
-       WHERE id = $1 
-          OR product_id = $1 
-          OR LOWER(TRIM(barcode)) = LOWER(TRIM($1))
+    const targetRes = await pool.query(
+      `SELECT id FROM restock_items
+       WHERE id = $1
           OR ($2::text IS NOT NULL AND product_id = $2)
-          OR ($3::text IS NOT NULL AND LOWER(TRIM(barcode)) = LOWER(TRIM($3)));`,
+          OR ($3::text IS NOT NULL AND LOWER(TRIM(barcode)) = LOWER(TRIM($3)))
+          OR product_id = $1
+          OR LOWER(TRIM(barcode)) = LOWER(TRIM($1))
+       ORDER BY CASE
+         WHEN id = $1 THEN 0
+         WHEN ($2::text IS NOT NULL AND product_id = $2) THEN 1
+         WHEN ($3::text IS NOT NULL AND LOWER(TRIM(barcode)) = LOWER(TRIM($3))) THEN 2
+         WHEN product_id = $1 THEN 3
+         ELSE 4
+       END ASC
+       LIMIT 1;`,
       [id, productId, barcode]
     );
+
+    if (targetRes.rows.length > 0) {
+      await pool.query('DELETE FROM restock_items WHERE id = $1;', [targetRes.rows[0].id]);
+    }
     res.json({ success: true, deletedId: id });
   } catch (err: any) {
     res.status(500).json({ error: err.message });

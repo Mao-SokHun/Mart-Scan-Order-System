@@ -139,7 +139,8 @@ export const useBarcodeGun = ({
       const isBarcodeSpecificInput = target && target.getAttribute('data-barcode-input') === 'true';
 
       if (e.key === 'Enter' || e.key === 'Tab') {
-        if (bufferRef.current.length >= minChars) {
+        const minLen = (isInput && !isBarcodeSpecificInput) ? Math.max(minChars, 6) : minChars;
+        if (bufferRef.current.length >= minLen) {
           e.preventDefault();
           e.stopPropagation();
 
@@ -181,7 +182,7 @@ export const useBarcodeGun = ({
             setIsReceivingGunInput(false);
           }
         } else {
-          const burstThreshold = (isInput && !isBarcodeSpecificInput) ? Math.min(maxDelayMs, 45) : maxDelayMs;
+          const burstThreshold = (isInput && !isBarcodeSpecificInput) ? Math.min(maxDelayMs, 35) : maxDelayMs;
           const timeSincePrev = currentTime - lastKeystrokeTimeRef.current;
           if (timeSincePrev <= burstThreshold && lastKeystrokeCharRef.current) {
             bufferRef.current = lastKeystrokeCharRef.current + resolvedChar;

@@ -628,7 +628,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
 
               return (
                 <div
-                  key={item.id}
+                  key={item.product?.id || item.id}
                   id={`restock-item-mobile-${item.id}`}
                   className={`p-3.5 transition-all duration-300 ${
                     isHighlighted
@@ -746,6 +746,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
                             type="text"
                             inputMode="numeric"
                             pattern="[0-9]*"
+                            data-qty-input="true"
                             placeholder="0"
                             value={item.orderQuantity === 0 ? '' : String(item.orderQuantity)}
                             onFocus={(e) => e.target.select()}
@@ -858,7 +859,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
 
                   return (
                     <tr 
-                      key={item.id} 
+                      key={item.product?.id || item.id} 
                       id={`restock-item-desktop-${item.id}`}
                       className={`transition-all duration-300 ${
                         isHighlighted 
@@ -995,6 +996,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
                               type="text"
                               inputMode="numeric"
                               pattern="[0-9]*"
+                              data-qty-input="true"
                               placeholder="0"
                               value={item.orderQuantity === 0 ? '' : String(item.orderQuantity)}
                               onFocus={(e) => e.target.select()}
