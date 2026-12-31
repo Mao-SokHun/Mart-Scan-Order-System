@@ -1079,10 +1079,55 @@ app.delete('/api/restock', async (_req: Request, res: Response) => {
 });
 
 // ==========================================
-// TELEGRAM BOT INTEGRATION API
-// Bot: @Digital_Invitation_Link_bot (https://t.me/Digital_Invitation_Link_bot)
+// TELEGRAM BOT INTEGRATION API (Dynamic from process.env.TELEGRAM_BOT_TOKEN)
 // ==========================================
-const DEFAULT_TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '9202062895:AAE46SFy11XxMWa9tbmJL-nlmWLuxlp39Yg';
+const DEFAULT_TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+
+let cachedBotIdentity: { token: string; id?: string; username: string } | null = null;
+
+// Fetch & cache the active Telegram Bot username from getMe, and reset cached chats if bot token switched
+const resolveTelegramBotIdentity = async (token: string): Promise<{ id?: string; username: string }> => {
+  if (!token) return { username: '' };
+  if (cachedBotIdentity && cachedBotIdentity.token === token && cachedBotIdentity.username) {
+    return { id: cachedBotIdentity.id, username: cachedBotIdentity.username };
+  }
+
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/getMe`, {
+      signal: AbortSignal.timeout(8000)
+    });
+    const data: any = await res.json();
+    if (data?.ok && data?.result?.username) {
+      const botId = String(data.result.id || '');
+      const username = String(data.result.username);
+      cachedBotIdentity = { token, id: botId, username };
+
+      // Clear stale cached chats if the app switched to a new Telegram Bot
+      if (botId) {
+        try {
+          const prevBot = await pool.query("SELECT value FROM app_settings WHERE key = 'telegram_active_bot_id' LIMIT 1;");
+          const prevBotId = prevBot.rows.length > 0 ? prevBot.rows[0].value : null;
+          if (prevBotId !== botId) {
+            await pool.query("DELETE FROM app_settings WHERE key IN ('telegram_known_chats', 'telegram_chat_id');");
+            await pool.query(
+              `INSERT INTO app_settings (key, value, updated_at)
+               VALUES ('telegram_active_bot_id', $1, CURRENT_TIMESTAMP)
+               ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP;`,
+              [botId]
+            );
+          }
+        } catch (dbErr) {
+          console.warn('Could not verify telegram_active_bot_id:', dbErr);
+        }
+      }
+
+      return { id: botId, username };
+    }
+  } catch (err) {
+    console.warn('Telegram getMe lookup warning:', err);
+  }
+  return { username: '' };
+};
 
 // Helper to automatically close any dangling HTML tags in a text chunk
 const closeUnclosedTags = (html: string): string => {
@@ -1159,6 +1204,9 @@ const stripHtml = (html: string): string => {
 app.get('/api/telegram/info', async (req: Request, res: Response) => {
   try {
     const token = (req.query.token as string) || DEFAULT_TELEGRAM_BOT_TOKEN;
+    if (!token) {
+      return res.status(503).json({ ok: false, error: 'TELEGRAM_BOT_TOKEN មិនទាន់ត្រូវបានកំណត់ក្នុង Environment Variables ទេ' });
+    }
     const tgRes = await fetch(`https://api.telegram.org/bot${token}/getMe`, {
       signal: AbortSignal.timeout(10000)
     });
@@ -1166,11 +1214,12 @@ app.get('/api/telegram/info', async (req: Request, res: Response) => {
     if (!data.ok) {
       return res.status(400).json({ ok: false, error: data.description || 'Invalid Telegram bot token' });
     }
+    const uname = data.result?.username || '';
     res.json({
       ok: true,
       bot: data.result,
-      botUsername: data.result?.username || 'Digital_Invitation_Link_bot',
-      botLink: `https://t.me/${data.result?.username || 'Digital_Invitation_Link_bot'}`
+      botUsername: uname,
+      botLink: uname ? `https://t.me/${uname}` : ''
     });
   } catch (err: any) {
     res.status(500).json({ ok: false, error: err.message });
@@ -1181,6 +1230,10 @@ app.get('/api/telegram/info', async (req: Request, res: Response) => {
 app.get('/api/telegram/updates', async (req: Request, res: Response) => {
   try {
     const token = (req.query.token as string) || DEFAULT_TELEGRAM_BOT_TOKEN;
+    if (!token) {
+      return res.status(503).json({ ok: false, error: 'TELEGRAM_BOT_TOKEN មិនទាន់ត្រូវបានកំណត់ក្នុង Environment Variables ទេ' });
+    }
+    const botMeta = await resolveTelegramBotIdentity(token);
     const chatsMap = new Map<string, any>();
 
     // 1. Seed with previously known chats from database so older interactions are never lost
@@ -1256,8 +1309,8 @@ app.get('/api/telegram/updates', async (req: Request, res: Response) => {
 
     res.json({
       ok: true,
-      botUsername: 'Digital_Invitation_Link_bot',
-      botLink: 'https://t.me/Digital_Invitation_Link_bot',
+      botUsername: botMeta.username,
+      botLink: botMeta.username ? `https://t.me/${botMeta.username}` : '',
       chatsCount: chats.length,
       chats
     });
@@ -1269,12 +1322,13 @@ app.get('/api/telegram/updates', async (req: Request, res: Response) => {
 // 16. GET / POST Telegram Saved Chat Settings
 app.get('/api/telegram/settings', async (_req: Request, res: Response) => {
   try {
+    const botMeta = await resolveTelegramBotIdentity(DEFAULT_TELEGRAM_BOT_TOKEN);
     const row = await pool.query("SELECT value FROM app_settings WHERE key = 'telegram_chat_id' LIMIT 1;");
     const chatId = row.rows.length > 0 ? row.rows[0].value : null;
     res.json({
       chatId,
-      botUsername: 'Digital_Invitation_Link_bot',
-      botLink: 'https://t.me/Digital_Invitation_Link_bot'
+      botUsername: botMeta.username,
+      botLink: botMeta.username ? `https://t.me/${botMeta.username}` : ''
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -1310,6 +1364,14 @@ app.post('/api/telegram/send', async (req: Request, res: Response) => {
     } = req.body || {};
 
     const token = customToken || DEFAULT_TELEGRAM_BOT_TOKEN;
+    if (!token) {
+      return res.status(503).json({
+        success: false,
+        error: 'TELEGRAM_BOT_TOKEN មិនទាន់ត្រូវបានកំណត់ក្នុង Environment Variables ទេ! សូមពិនិត្យ Vercel Settings។'
+      });
+    }
+    const botMeta = await resolveTelegramBotIdentity(token);
+    const botMention = botMeta.username ? `@${botMeta.username}` : 'Bot របស់អ្នក';
 
     if (!chatId) {
       return res.status(400).json({
@@ -1382,7 +1444,7 @@ app.post('/api/telegram/send', async (req: Request, res: Response) => {
       } else {
         return res.status(400).json({
           success: false,
-          error: `រកមិនឃើញគណនី Telegram «${chatId}» ក្នុង Bot នៅឡើយទេ!\n👉 សូមប្រាកដថា User បានចុច "START" លើ Bot @Digital_Invitation_Link_bot រួចហើយ ឬចុច "🔍 រក Username ស្វ័យប្រវត្តិ"។`
+          error: `រកមិនឃើញគណនី Telegram «${chatId}» ក្នុង Bot នៅឡើយទេ!\n👉 សូមប្រាកដថា User បានចុច "START" លើ Bot ${botMention} រួចហើយ ឬចុច "🔍 រក Username ស្វ័យប្រវត្តិ"។`
         });
       }
     }
@@ -1509,9 +1571,9 @@ app.post('/api/telegram/send', async (req: Request, res: Response) => {
     if (!documentSent && !messageSent && lastTelegramError) {
       let friendlyError = lastTelegramError;
       if (lastTelegramError.includes('chat not found')) {
-        friendlyError = 'រកមិនឃើញ Chat ID នេះទេ! សូមប្រាកដថាអ្នកបានចុច Start លើ Bot @Digital_Invitation_Link_bot ឬ Add Bot ចូលក្នុង Telegram Group រួចហើយ។';
+        friendlyError = `រកមិនឃើញ Chat ID នេះទេ! សូមប្រាកដថាអ្នកបានចុច Start លើ Bot ${botMention} ឬ Add Bot ចូលក្នុង Telegram Group រួចហើយ។`;
       } else if (lastTelegramError.includes('bot was blocked')) {
-        friendlyError = 'Bot ត្រូវបាន Block! សូម Unblock Bot @Digital_Invitation_Link_bot ក្នុង Telegram។';
+        friendlyError = `Bot ត្រូវបាន Block! សូម Unblock Bot ${botMention} ក្នុង Telegram។`;
       } else if (lastTelegramError.includes('not enough rights')) {
         friendlyError = 'Bot មិនទាន់មានសិទ្ធិផ្ញើសារ/ឯកសារក្នុង Group នេះទេ! សូមផ្ដល់សិទ្ធិ Send Messages/Media ដល់ Bot។';
       }

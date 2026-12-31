@@ -173,8 +173,8 @@ export const api = {
     } catch {
       return {
         chatId: null,
-        botUsername: 'Digital_Invitation_Link_bot',
-        botLink: 'https://t.me/Digital_Invitation_Link_bot'
+        botUsername: '',
+        botLink: ''
       };
     }
   },
@@ -192,14 +192,20 @@ export const api = {
     }
   },
 
-  async getTelegramUpdates(): Promise<{ ok: boolean; chats: Array<{
-    id: string;
-    type: string;
-    name: string;
-    username: string;
-    lastActive: string;
-    lastText?: string;
-  }>; error?: string }> {
+  async getTelegramUpdates(): Promise<{
+    ok: boolean;
+    botUsername?: string;
+    botLink?: string;
+    chats: Array<{
+      id: string;
+      type: string;
+      name: string;
+      username: string;
+      lastActive: string;
+      lastText?: string;
+    }>;
+    error?: string;
+  }> {
     const res = await fetch(`${API_BASE_URL}/telegram/updates`, { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));

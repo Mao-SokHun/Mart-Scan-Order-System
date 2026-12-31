@@ -45,9 +45,8 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
   const [copiedText, setCopiedText] = useState<boolean>(false);
   const [sendSuccess, setSendSuccess] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const BOT_USERNAME = 'Digital_Invitation_Link_bot';
-  const BOT_LINK = `https://t.me/${BOT_USERNAME}`;
+  const [botUsername, setBotUsername] = useState<string>('');
+  const [botLink, setBotLink] = useState<string>('');
 
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
@@ -78,16 +77,19 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
     }
     if (savedId) {
       setChatId(savedId);
-    } else {
-      api.getTelegramSettings()
-        .then(settings => {
-          if (settings.chatId) {
-            setChatId(settings.chatId);
-            localStorage.setItem('mart_scan_telegram_chat_id', settings.chatId);
-          }
-        })
-        .catch(() => {});
     }
+
+    // Always query live backend settings to obtain current Bot username/link & default chatId
+    api.getTelegramSettings()
+      .then(settings => {
+        if (settings.botUsername) setBotUsername(settings.botUsername);
+        if (settings.botLink) setBotLink(settings.botLink);
+        if (!savedId && settings.chatId) {
+          setChatId(settings.chatId);
+          localStorage.setItem('mart_scan_telegram_chat_id', settings.chatId);
+        }
+      })
+      .catch(() => {});
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isSendingRef.current) onCloseRef.current();
@@ -104,6 +106,8 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
     setErrorMessage(null);
     try {
       const res = await api.getTelegramUpdates();
+      if (res.botUsername) setBotUsername(res.botUsername);
+      if (res.botLink) setBotLink(res.botLink);
       if (res.chats && res.chats.length > 0) {
         setDetectedChats(res.chats);
         setShowDetectedList(true);
@@ -122,8 +126,9 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
       } else {
         setDetectedChats([]);
         setShowDetectedList(false);
+        const botLabel = res.botUsername ? `@${res.botUsername}` : (botUsername ? `@${botUsername}` : 'Bot');
         setErrorMessage(
-          `⚠️ មិនទាន់ឃើញមាន User ផ្ញើសារ ឬចុច Start លើ Bot នៅឡើយទេ!\n👉 សូមចុចបើក Bot (@${BOT_USERNAME}) រួចចុច "START" បន្ទាប់មកចុចប៊ូតុង "រក Username ស្វ័យប្រវត្តិ" ម្តងទៀត។`
+          `⚠️ មិនទាន់ឃើញមាន User ផ្ញើសារ ឬចុច Start លើ Bot នៅឡើយទេ!\n👉 សូមចុចបើក Bot (${botLabel}) រួចចុច "START" បន្ទាប់មកចុចប៊ូតុង "រក Username ស្វ័យប្រវត្តិ" ម្តងទៀត។`
         );
       }
     } catch (err: any) {
@@ -168,6 +173,7 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
 
   // Main action: Send to Telegram
   const handleSendToTelegram = async () => {
+    if (isSending) return;
     let target = usernameInput.trim();
 
     // If usernameInput corresponds to a detected chat with a known numeric ID, use numeric ID for 100% direct delivery
@@ -305,21 +311,29 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
                 </div>
                 <div>
                   <div className="text-xs font-bold text-sky-950">Telegram Bot ផ្លូវការ</div>
-                  <div className="text-[11px] font-semibold text-sky-600">@{BOT_USERNAME}</div>
+                  <div className="text-[11px] font-semibold text-sky-600">
+                    {botUsername ? `@${botUsername}` : 'កំពុងភ្ជាប់ Bot...'}
+                  </div>
                 </div>
               </div>
-              <a
-                href={BOT_LINK}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm transition active:scale-95"
-              >
-                <span>បើក Bot ក្នុង Telegram</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+              {botLink ? (
+                <a
+                  href={botLink}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm transition active:scale-95"
+                >
+                  <span>បើក Bot ក្នុង Telegram</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-200 text-slate-500 text-xs font-semibold">
+                  <span>កំពុងផ្ទៀងផ្ទាត់ Bot...</span>
+                </span>
+              )}
             </div>
             <div className="text-[11px] text-slate-600 leading-relaxed bg-white/70 p-2.5 rounded-xl border border-sky-100/60">
-              💡 <b>របៀបប្រើ៖</b> សូមចុច <b>"បើក Bot ក្នុង Telegram"</b> រួចចុច <b>START</b> លើ Bot។ បន្ទាប់មកចុចប៊ូតុង <b>"រក Username ស្វ័យប្រវត្តិ"</b> ខាងក្រោម ដើម្បីជ្រើសរើស Username របស់អ្នកភ្លាមៗ!
+              💡 <b>របៀបប្រើ៖</b> សូមចុច <b>"បើក Bot ក្នុង Telegram"</b> រួចចុច <b>START</b> លើ Bot{botUsername ? ` (@${botUsername})` : ''}។ បន្ទាប់មកចុចប៊ូតុង <b>"រក Username ស្វ័យប្រវត្តិ"</b> ខាងក្រោម ដើម្បីជ្រើសរើស Username របស់អ្នកភ្លាមៗ!
             </div>
           </div>
 
