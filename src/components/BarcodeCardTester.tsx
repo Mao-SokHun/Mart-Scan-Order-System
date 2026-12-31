@@ -104,6 +104,7 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
           (p) =>
             p.name.toLowerCase().includes(q) ||
             (p.khmerName && p.khmerName.toLowerCase().includes(q)) ||
+            (p.itemCode && normalizeBarcode(p.itemCode).toLowerCase().includes(q)) ||
             normalizeBarcode(p.barcode).toLowerCase().includes(q) ||
             p.category.toLowerCase().includes(q)
         );
@@ -272,9 +273,16 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
                     {prod.khmerName}
                   </p>
                 )}
-                <span className="text-[9px] text-slate-500 block truncate">
-                  {prod.category}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                  {prod.itemCode && prod.itemCode !== prod.barcode && (
+                    <span className="font-mono text-[9px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 px-1.5 py-0.5 rounded">
+                      Item Code: {prod.itemCode}
+                    </span>
+                  )}
+                  <span className="text-[9px] text-slate-500 truncate">
+                    {prod.category}
+                  </span>
+                </div>
 
                 {/* Unobstructed Clickable Real Code 128 Barcode with full white quiet zones */}
                 <button

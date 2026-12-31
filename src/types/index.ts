@@ -1,5 +1,6 @@
 export interface Product {
   id: string;
+  itemCode?: string;
   barcode: string;
   name: string;
   khmerName?: string;

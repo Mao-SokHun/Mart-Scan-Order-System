@@ -196,6 +196,7 @@ export const initDb = async () => {
       await client.query(`
         CREATE TABLE IF NOT EXISTS products (
           id VARCHAR(64) PRIMARY KEY,
+          item_code VARCHAR(128),
           barcode VARCHAR(128) UNIQUE NOT NULL,
           name VARCHAR(255) NOT NULL,
           khmer_name VARCHAR(255),
@@ -217,8 +218,10 @@ export const initDb = async () => {
 
       // Ensure new columns exist on older existing products tables
       await client.query(`
+        ALTER TABLE products ADD COLUMN IF NOT EXISTS item_code VARCHAR(128);
         ALTER TABLE products ADD COLUMN IF NOT EXISTS remark TEXT;
         ALTER TABLE products ADD COLUMN IF NOT EXISTS storage_temp VARCHAR(64);
+        CREATE INDEX IF NOT EXISTS idx_products_item_code ON products (LOWER(TRIM(item_code)));
       `);
 
       // 2. Create restock_items table
@@ -376,6 +379,7 @@ const normalizeBarcode = (raw: unknown): string => {
 // Helper to map DB snake_case product row to frontend Product type
 const mapProduct = (row: any) => ({
   id: String(row.product_id || row.id || ''),
+  itemCode: row.item_code ? String(row.item_code) : undefined,
   barcode: String(row.barcode || ''),
   name: String(row.name || ''),
   khmerName: row.khmer_name || undefined,
@@ -453,7 +457,8 @@ app.get('/api/products', async (req: Request, res: Response) => {
       const q = `%${sanitized}%`;
       result = await pool.query(`
         SELECT * FROM products 
-        WHERE LOWER(barcode) LIKE $1 
+        WHERE LOWER(COALESCE(item_code, '')) LIKE $1
+           OR LOWER(barcode) LIKE $1 
            OR LOWER(name) LIKE $1 
            OR LOWER(COALESCE(khmer_name, '')) LIKE $1
            OR LOWER(COALESCE(category, '')) LIKE $1
@@ -501,11 +506,14 @@ app.get('/api/products/barcode/:barcode', async (req: Request, res: Response) =>
 app.post('/api/products', async (req: Request, res: Response) => {
   try {
     const {
-      barcode, name, khmerName, category, unit,
+      itemCode, barcode, name, khmerName, category, unit,
       costPrice, sellingPrice, currentStock, minStock,
       supplierName, supplierPhone, image, remark, storageTemp
     } = req.body || {};
 
+    const cleanItemCode = itemCode !== undefined && itemCode !== null
+      ? normalizeBarcode(itemCode).slice(0, 120) || null
+      : null;
     const cleanBarcode = normalizeBarcode(barcode).slice(0, 120);
     const cleanName = String(name || '').trim();
 
@@ -524,13 +532,13 @@ app.post('/api/products', async (req: Request, res: Response) => {
 
     const result = await pool.query(`
       INSERT INTO products (
-        barcode, name, khmer_name, category, unit,
+        item_code, barcode, name, khmer_name, category, unit,
         cost_price, selling_price, current_stock, min_stock,
         supplier_name, supplier_phone, image, remark, storage_temp
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
       RETURNING *;
     `, [
-      cleanBarcode, cleanName, khmerName ? String(khmerName).trim() : null,
+      cleanItemCode, cleanBarcode, cleanName, khmerName ? String(khmerName).trim() : null,
       category ? String(category).trim() : 'ផ្សេងៗ (Other)', unit ? String(unit).trim() : 'កំប៉ុង',
       roundMoney(Math.max(0, safeFloat(costPrice, 0))), roundMoney(Math.max(0, safeFloat(sellingPrice, 0))),
       Math.max(0, safeInt(currentStock, 0)), Math.max(0, safeInt(minStock, 10)),
@@ -550,6 +558,7 @@ app.put('/api/products/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const {
+      itemCode,
       barcode,
       name, khmerName, category, unit,
       costPrice, sellingPrice, currentStock, minStock,
@@ -565,6 +574,10 @@ app.put('/api/products/:id', async (req: Request, res: Response) => {
     }
 
     const targetId = existing.rows[0].id;
+    const hasItemCodeField = itemCode !== undefined;
+    const cleanItemCode = itemCode !== undefined && itemCode !== null
+      ? normalizeBarcode(itemCode).slice(0, 120) || null
+      : null;
 
     let cleanBarcode: string | null = null;
     if (barcode !== undefined && barcode !== null) {
@@ -587,6 +600,7 @@ app.put('/api/products/:id', async (req: Request, res: Response) => {
     const result = await pool.query(`
       UPDATE products
       SET barcode = COALESCE($1, barcode),
+          item_code = CASE WHEN $16::boolean THEN $17 ELSE item_code END,
           name = COALESCE($2, name),
           khmer_name = COALESCE($3, khmer_name),
           category = COALESCE($4, category),
@@ -618,7 +632,9 @@ app.put('/api/products/:id', async (req: Request, res: Response) => {
       image !== undefined ? (image || null) : null,
       remark !== undefined ? (remark ? String(remark).trim() : null) : null,
       storageTemp !== undefined ? (storageTemp ? String(storageTemp).trim() : null) : null,
-      targetId
+      targetId,
+      hasItemCodeField,
+      cleanItemCode
     ]);
 
     // Also update barcode in restock_items if changed
@@ -694,13 +710,17 @@ app.post('/api/products/batch', async (req: Request, res: Response) => {
         const match = existingMap.get(p.barcode.toLowerCase());
         const targetBarcode = match ? match.barcode : p.barcode;
         const id = match ? match.id : (p.id || null);
+        const cleanItemCode = p.itemCode !== undefined && p.itemCode !== null
+          ? normalizeBarcode(p.itemCode).slice(0, 120) || null
+          : null;
 
         const base = values.length;
         placeholders.push(
-          `(CASE WHEN $${base + 1}::text IS NOT NULL THEN $${base + 1}::text ELSE nextval('products_id_seq')::text END, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, $${base + 15})`
+          `(CASE WHEN $${base + 1}::text IS NOT NULL THEN $${base + 1}::text ELSE nextval('products_id_seq')::text END, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, $${base + 15}, $${base + 16})`
         );
         values.push(
           id,
+          cleanItemCode,
           targetBarcode,
           p.name,
           p.khmerName ? String(p.khmerName).trim() : null,
@@ -721,11 +741,12 @@ app.post('/api/products/batch', async (req: Request, res: Response) => {
       await client.query(
         `
         INSERT INTO products (
-          id, barcode, name, khmer_name, category, unit,
+          id, item_code, barcode, name, khmer_name, category, unit,
           cost_price, selling_price, current_stock, min_stock,
           supplier_name, supplier_phone, image, remark, storage_temp
         ) VALUES ${placeholders.join(', ')}
         ON CONFLICT (barcode) DO UPDATE SET
+          item_code = COALESCE(EXCLUDED.item_code, products.item_code),
           name = EXCLUDED.name,
           khmer_name = COALESCE(EXCLUDED.khmer_name, products.khmer_name),
           category = COALESCE(EXCLUDED.category, products.category),
@@ -762,7 +783,7 @@ app.get('/api/restock', async (_req: Request, res: Response) => {
     const query = `
       SELECT 
         r.id, r.order_quantity, r.unit_cost, r.total_cost, r.scanned_at, r.status, r.note,
-        p.id as product_id, p.barcode, p.name, p.khmer_name, p.category, p.unit,
+        p.id as product_id, p.item_code, p.barcode, p.name, p.khmer_name, p.category, p.unit,
         p.cost_price, p.selling_price, p.current_stock, p.min_stock,
         p.supplier_name, p.supplier_phone, p.remark, p.storage_temp, p.image, p.created_at, p.updated_at
       FROM restock_items r
@@ -815,7 +836,7 @@ app.post('/api/restock/scan', async (req: Request, res: Response) => {
       const itemRes = await pool.query(`
         SELECT 
           r.id, r.order_quantity, r.unit_cost, r.total_cost, r.scanned_at, r.status, r.note,
-          p.id as product_id, p.barcode, p.name, p.khmer_name, p.category, p.unit,
+          p.id as product_id, p.item_code, p.barcode, p.name, p.khmer_name, p.category, p.unit,
           p.cost_price, p.selling_price, p.current_stock, p.min_stock,
           p.supplier_name, p.supplier_phone, p.remark, p.storage_temp, p.image, p.created_at, p.updated_at
         FROM restock_items r
@@ -854,7 +875,7 @@ app.post('/api/restock/scan', async (req: Request, res: Response) => {
     const itemRes = await pool.query(`
       SELECT 
         r.id, r.order_quantity, r.unit_cost, r.total_cost, r.scanned_at, r.status, r.note,
-        p.id as product_id, p.barcode, p.name, p.khmer_name, p.category, p.unit,
+        p.id as product_id, p.item_code, p.barcode, p.name, p.khmer_name, p.category, p.unit,
         p.cost_price, p.selling_price, p.current_stock, p.min_stock,
         p.supplier_name, p.supplier_phone, p.remark, p.storage_temp, p.image, p.created_at, p.updated_at
       FROM restock_items r
@@ -989,7 +1010,7 @@ app.post('/api/restock/batch', async (req: Request, res: Response) => {
     const allRes = await client.query(`
       SELECT 
         r.id, r.order_quantity, r.unit_cost, r.total_cost, r.scanned_at, r.status, r.note,
-        p.id as product_id, p.barcode, p.name, p.khmer_name, p.category, p.unit,
+        p.id as product_id, p.item_code, p.barcode, p.name, p.khmer_name, p.category, p.unit,
         p.cost_price, p.selling_price, p.current_stock, p.min_stock,
         p.supplier_name, p.supplier_phone, p.remark, p.storage_temp, p.image, p.created_at, p.updated_at
       FROM restock_items r

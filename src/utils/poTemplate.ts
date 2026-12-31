@@ -16,6 +16,8 @@ export interface POTemplateLine {
   vendorDisplay: string;
   vendorName: string;
   productCode: string;
+  itemCode?: string;
+  barcode: string;
   productName: string;
   khmerName?: string;
   unit: string;
@@ -87,11 +89,15 @@ export const buildPOTemplateLines = (
     lastVendor = vendorName;
     const rawQty = Math.max(0, Number(item.orderQuantity || 0));
     const quantity = negativeQty && rawQty > 0 ? -rawQty : rawQty;
+    const cleanItemCode = String(item.product?.itemCode || '').trim() || undefined;
+    const cleanBarcode = String(item.product?.barcode || '').trim();
 
     return {
       vendorDisplay: isFirstInVendorGroup ? vendorName : '',
       vendorName,
-      productCode: String(item.product?.barcode || '').trim(),
+      productCode: cleanItemCode || cleanBarcode,
+      itemCode: cleanItemCode,
+      barcode: cleanBarcode,
       productName: String(item.product?.name || '').trim(),
       khmerName: item.product?.khmerName || undefined,
       unit: item.product?.unit || 'Units',

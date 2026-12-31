@@ -18,6 +18,7 @@ interface ImportProductsModalProps {
 }
 
 interface ParsedProductRow {
+  itemCode?: string;
   barcode: string;
   name: string;
   khmerName?: string;
@@ -36,10 +37,15 @@ interface ParsedProductRow {
   isScannable: boolean;
 }
 
+const ITEM_CODE_HEADERS = [
+  'item code', 'itemcode', 'item_code', 'item no', 'item_no',
+  'product code', 'product_code', 'internal reference', 'default_code', 'sku',
+  'code', 'កូដទំនិញ', 'លេខកូដទំនិញ', 'លេខកូដ', 'កូដ'
+];
+
 const BARCODE_HEADERS = [
-  'item code', 'itemcode', 'item_code', 'barcode', 'bar code', 'bar_code',
-  'upc', 'ean', 'sku', 'product code', 'product_code', 'code', 'item no', 'item_no',
-  'កូដទំនិញ', 'បារកូដ', 'លេខកូដ', 'លេខបារកូដ', 'កូដ'
+  'barcode', 'bar code', 'bar_code', 'upc', 'ean', 'ean13', 'ean-13', 'gtin',
+  'បារកូដ', 'លេខបារកូដ'
 ];
 
 const NAME_HEADERS = [
@@ -222,8 +228,9 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
         for (let r = 0; r < Math.min(15, rawMatrix.length); r++) {
           const candidate = (rawMatrix[r] || []).map(normalizeHeaderKey);
           const hasBarcodeCol = findColumnIndex(candidate, BARCODE_HEADERS) !== -1;
+          const hasItemCodeCol = findColumnIndex(candidate, ITEM_CODE_HEADERS) !== -1;
           const hasNameCol = findColumnIndex(candidate, NAME_HEADERS) !== -1;
-          if (hasBarcodeCol && hasNameCol) {
+          if ((hasBarcodeCol || hasItemCodeCol) && hasNameCol) {
             headerRowIdx = r;
             normalizedHeaders = candidate;
             break;
@@ -232,8 +239,9 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
         }
 
         const barcodeCol = findColumnIndex(normalizedHeaders, BARCODE_HEADERS);
+        const itemCodeCol = findColumnIndex(normalizedHeaders, ITEM_CODE_HEADERS);
         const nameCol = findColumnIndex(normalizedHeaders, NAME_HEADERS);
-        if (barcodeCol === -1 || nameCol === -1) continue;
+        if ((barcodeCol === -1 && itemCodeCol === -1) || nameCol === -1) continue;
 
         const khmerNameCol = findColumnIndex(normalizedHeaders, KHMER_NAME_HEADERS);
         const categoryCol = findColumnIndex(normalizedHeaders, CATEGORY_HEADERS);
@@ -251,7 +259,10 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
           const row = rawMatrix[r] || [];
           const textRow = textMatrix[r] || [];
 
-          const barcode = extractExcelBarcode(row[barcodeCol], textRow[barcodeCol]).slice(0, 120);
+          const rawBarcode = barcodeCol !== -1 ? extractExcelBarcode(row[barcodeCol], textRow[barcodeCol]) : '';
+          const rawItemCode = itemCodeCol !== -1 ? extractExcelBarcode(row[itemCodeCol], textRow[itemCodeCol]) : '';
+          const itemCode = rawItemCode ? rawItemCode.slice(0, 120) : undefined;
+          const barcode = (rawBarcode || rawItemCode).slice(0, 120);
           if (!barcode) continue;
 
           const name = String(row[nameCol] ?? '').trim();
@@ -307,6 +318,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
           const matchedExisting = findMatchingProductByBarcode(existingProducts, barcode);
 
           extracted.push({
+            itemCode,
             barcode,
             name,
             khmerName,
@@ -361,7 +373,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
   const handleDownloadTemplate = () => {
     const wb = XLSX.utils.book_new();
     const colWidths = [
-      { wch: 18 }, { wch: 18 }, { wch: 34 }, { wch: 22 },
+      { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 34 }, { wch: 22 },
       { wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 24 }
     ];
 
@@ -371,7 +383,8 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
         data: [
           {
             'Storage Temperature': 'Dry',
-            'Item Code': '8851959132014',
+            'Item Code': 'F010101000101',
+            'Barcode': '8851959132014',
             'Name': 'Coca Cola Original Taste 330ml',
             'Name in Khmer': 'កូកាកូឡា ៣៣០មល',
             'Vendors/Vendor': 'Cambodia Beverage Company',
@@ -381,7 +394,8 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
           },
           {
             'Storage Temperature': 'Dry',
-            'Item Code': '8841002010012',
+            'Item Code': 'F010101000102',
+            'Barcode': '8841002010012',
             'Name': 'Angkor Beer Can 330ml',
             'Name in Khmer': 'ស្រាបៀរអង្គរ',
             'Vendors/Vendor': 'Cambrew Ltd',
@@ -397,6 +411,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
           {
             'Storage Temperature': 'Frozen',
             'Item Code': 'C0101010508',
+            'Barcode': '8850001010508',
             'Name': 'Raw Croissant Frozen Large Pack*5*90g',
             'Name in Khmer': 'នំកក',
             'Vendors/Vendor': 'FF2',
@@ -412,6 +427,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
           {
             'Storage Temperature': 'Dry',
             'Item Code': 'P0904040002',
+            'Barcode': '8840004040002',
             'Name': 'Soma Egg (1Tray/30pcs)',
             'Name in Khmer': 'ពងមាន់',
             'Vendors/Vendor': 'SM',
@@ -427,6 +443,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
           {
             'Storage Temperature': 'Chilled',
             'Item Code': 'P0401020063',
+            'Barcode': '8850001020063',
             'Name': 'Dalat Aloe Vera Yogurt 100Gx40C',
             'Name in Khmer': 'យ៉ាអួរ ដាលាត',
             'Vendors/Vendor': 'Dalat',
@@ -465,6 +482,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
     const matchesSearch =
       r.name.toLowerCase().includes(q) ||
       (r.khmerName && r.khmerName.toLowerCase().includes(q)) ||
+      (r.itemCode && r.itemCode.toLowerCase().includes(q)) ||
       r.barcode.toLowerCase().includes(q) ||
       r.supplierName.toLowerCase().includes(q);
     return matchesSheet && matchesSearch;
@@ -489,6 +507,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
       if (existingIdx !== undefined) {
         localMerged[existingIdx] = {
           ...localMerged[existingIdx],
+          itemCode: row.itemCode ?? localMerged[existingIdx].itemCode,
           name: row.name,
           khmerName: row.khmerName || localMerged[existingIdx].khmerName,
           category: row.category,
@@ -507,6 +526,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
       } else {
         const newProd: Product = {
           id: `p-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+          itemCode: row.itemCode,
           barcode: row.barcode,
           name: row.name,
           khmerName: row.khmerName,
@@ -539,6 +559,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
 
     try {
       const payload: Partial<Product>[] = rowsToImport.map(r => ({
+        itemCode: r.itemCode,
         barcode: r.barcode,
         name: r.name,
         khmerName: r.khmerName,
@@ -876,6 +897,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
                   <thead className="bg-slate-100/90 sticky top-0 border-b border-slate-200 text-[11px] text-slate-600 font-semibold uppercase">
                     <tr>
                       <th className="py-2.5 px-3 text-center w-10">#</th>
+                      <th className="py-2.5 px-3">Item Code</th>
                       <th className="py-2.5 px-3">លេខ Barcode</th>
                       <th className="py-2.5 px-3">ឈ្មោះទំនិញ</th>
                       <th className="py-2.5 px-3">ឈ្មោះខ្មែរ</th>
@@ -889,7 +911,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
                   <tbody className="divide-y divide-slate-100">
                     {displayRows.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="py-8 text-center text-slate-400 text-xs">
+                        <td colSpan={10} className="py-8 text-center text-slate-400 text-xs">
                           {rowsToImport.length === 0
                             ? 'សូមជ្រើសរើស Sheet ខាងលើដើម្បីមើល និងនាំចូលទំនិញ'
                             : 'រកមិនឃើញទំនិញដែលត្រូវនឹងពាក្យស្វែងរកទេ'}
@@ -899,6 +921,9 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
                       displayRows.slice(0, 100).map((row, idx) => (
                         <tr key={row.barcode + idx} className="hover:bg-blue-50/40">
                           <td className="py-2 px-3 text-center text-slate-400 font-mono text-[11px]">{idx + 1}</td>
+                          <td className="py-2 px-3 font-mono font-semibold text-indigo-700 text-[11px]">
+                            {row.itemCode || <span className="text-slate-300">-</span>}
+                          </td>
                           <td className="py-2 px-3 font-mono font-bold text-slate-800 text-[11px]">
                             <span>{row.barcode}</span>
                             {!row.isScannable && (

@@ -197,30 +197,30 @@ const styleSummaryWorksheet = (ws: any, hasGrandTotal: boolean = true) => {
       if (isHeader) {
         cell.s = TAKEO_HEADER_STYLE;
       } else if (isTotal) {
-        const isQtyCol = C === 7; // ចំនួនត្រូវទិញ (Order Qty)
+        const isQtyCol = C === 8; // ចំនួនត្រូវទិញ (Order Qty)
         cell.s = {
           fill: { fgColor: { rgb: isQtyCol ? 'C5E0B4' : 'F2F2F2' }, patternType: 'solid' },
           font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '000000' } },
           alignment: {
             vertical: 'center',
-            horizontal: (C === 2 || C === 3) ? 'left' : 'center',
+            horizontal: (C === 3 || C === 4) ? 'left' : 'center',
             wrapText: true
           },
           border: BORDER_SUBTOTAL
         };
       } else {
         // Data row
-        // C: 0=No, 1=Barcode, 2=Name, 3=Khmer Name, 4=Dept, 5=Vendor, 6=Unit, 7=Order Qty, 8=Order Day, 9=Remark
-        if (C === 5) {
+        // C: 0=No, 1=Item Code, 2=Barcode, 3=Name, 4=Khmer Name, 5=Dept, 6=Vendor, 7=Unit, 8=Order Qty, 9=Order Day, 10=Remark
+        if (C === 6) {
           cell.s = getVendorBadgeStyle(cell.v);
-        } else if (C === 7) {
+        } else if (C === 8) {
           cell.s = {
             fill: { fgColor: { rgb: 'C5E0B4' }, patternType: 'solid' },
             font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '002060' } },
             alignment: { vertical: 'center', horizontal: 'center' },
             border: BORDER_THIN
           };
-        } else if (C === 0 || C === 1 || C === 4 || C === 6 || C === 8) {
+        } else if (C === 0 || C === 1 || C === 2 || C === 5 || C === 7 || C === 9) {
           cell.s = {
             font: { name: 'Calibri', sz: 11 },
             alignment: { vertical: 'center', horizontal: 'center' },
@@ -269,28 +269,28 @@ const styleSimplePOWorksheet = (ws: any, hasGrandTotal: boolean = true) => {
       if (isHeader) {
         cell.s = TAKEO_HEADER_STYLE;
       } else if (isTotal) {
-        const isQtyCol = C === 6; // ចំនួនត្រូវទិញ (Order Qty)
+        const isQtyCol = C === 7; // ចំនួនត្រូវទិញ (Order Qty)
         cell.s = {
           fill: { fgColor: { rgb: isQtyCol ? 'C5E0B4' : 'F2F2F2' }, patternType: 'solid' },
           font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '000000' } },
           alignment: {
             vertical: 'center',
-            horizontal: (C === 2 || C === 3) ? 'left' : 'center',
+            horizontal: (C === 3 || C === 4) ? 'left' : 'center',
             wrapText: true
           },
           border: BORDER_SUBTOTAL
         };
       } else {
         // Data row
-        // C: 0=No, 1=Barcode, 2=Name, 3=Khmer Name, 4=Cat, 5=Unit, 6=Order Qty, 7=Supplier, 8=Phone, 9=Time
-        if (C === 6) {
+        // C: 0=No, 1=Item Code, 2=Barcode, 3=Name, 4=Khmer Name, 5=Cat, 6=Unit, 7=Order Qty, 8=Supplier, 9=Phone, 10=Time
+        if (C === 7) {
           cell.s = {
             fill: { fgColor: { rgb: 'C5E0B4' }, patternType: 'solid' },
             font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '002060' } },
             alignment: { vertical: 'center', horizontal: 'center' },
             border: BORDER_THIN
           };
-        } else if (C === 0 || C === 1 || C === 5 || C === 8 || C === 9) {
+        } else if (C === 0 || C === 1 || C === 2 || C === 6 || C === 9 || C === 10) {
           cell.s = {
             font: { name: 'Calibri', sz: 11 },
             alignment: { vertical: 'center', horizontal: 'center' },
@@ -440,7 +440,7 @@ export const buildDailyPlanWorkbook = (
 
     const row: Record<string, any> = {
       'Storage Temperature': temp,
-      'Item Code': item.product.barcode,
+      'Item Code': item.product.itemCode || item.product.barcode,
       'Name': item.product.name,
       'Name in Khmer': item.product.khmerName || '',
       'Vendors/Vendor': vendor,
@@ -508,6 +508,7 @@ export const buildDailyPlanWorkbook = (
   // 2. ADD SUMMARY SHEET AS SHEET 5: All ordered products in one clean sheet
   const summaryHeaders = [
     'ល.រ',
+    'Item Code',
     'កូដទំនិញ (Barcode)',
     'ឈ្មោះទំនិញ (Product Name)',
     'ឈ្មោះខ្មែរ (Khmer Name)',
@@ -524,6 +525,7 @@ export const buildDailyPlanWorkbook = (
     const finalRemark = item.product.remark || remark;
     return {
       'ល.រ': idx + 1,
+      'Item Code': item.product.itemCode || '',
       'កូដទំនិញ (Barcode)': item.product.barcode,
       'ឈ្មោះទំនិញ (Product Name)': item.product.name,
       'ឈ្មោះខ្មែរ (Khmer Name)': item.product.khmerName || '',
@@ -540,6 +542,7 @@ export const buildDailyPlanWorkbook = (
   const totalQty = filteredItems.reduce((acc, curr) => acc + (curr.orderQuantity || 0), 0);
   summaryRows.push({
     'ល.រ': '',
+    'Item Code': '',
     'កូដទំនិញ (Barcode)': '',
     'ឈ្មោះទំនិញ (Product Name)': 'សរុបរួមទាំងអស់ (GRAND TOTAL)',
     'ឈ្មោះខ្មែរ (Khmer Name)': `${filteredItems.length} មុខទំនិញ`,
@@ -554,6 +557,7 @@ export const buildDailyPlanWorkbook = (
   const wsSummary = XLSX.utils.json_to_sheet(summaryRows, { header: summaryHeaders });
   wsSummary['!cols'] = [
     { wch: 6 },  // ល.រ
+    { wch: 18 }, // Item Code
     { wch: 18 }, // Barcode
     { wch: 38 }, // Name
     { wch: 30 }, // Khmer Name
@@ -677,6 +681,7 @@ export const generateTelegramOrderContent = (
 
     const hName = escapeHtml(item.product.name);
     const hKhmer = escapeHtml(item.product.khmerName);
+    const hItemCode = escapeHtml(item.product.itemCode);
     const hCode = escapeHtml(item.product.barcode);
     const hVendor = escapeHtml(vendor);
     const hUnit = escapeHtml(item.product.unit || 'Units');
@@ -684,15 +689,23 @@ export const generateTelegramOrderContent = (
 
     const mName = cleanMd(item.product.name);
     const mKhmer = cleanMd(item.product.khmerName);
+    const mItemCode = cleanMd(item.product.itemCode);
     const mCode = cleanMd(item.product.barcode);
     const mVendor = cleanMd(vendor);
     const mUnit = cleanMd(item.product.unit || 'Units');
     const mRemark = cleanMd(finalRemark);
 
+    const hCodeDisplay = hItemCode && hItemCode !== hCode
+      ? `Item Code: <code>${hItemCode}</code> | Barcode: <code>${hCode}</code>`
+      : `Code: <code>${hCode}</code>`;
+    const mCodeDisplay = mItemCode && mItemCode !== mCode
+      ? `Item Code: \`${mItemCode}\` | Barcode: \`${mCode}\``
+      : `Code: \`${mCode}\``;
+
     // HTML Item block
     html += `<b>${idx + 1}. ${hName}</b>\n`;
     if (hKhmer) html += `   <i>(${hKhmer})</i>\n`;
-    html += `   🏷 Code: <code>${hCode}</code> | Vendor: <b>${hVendor}</b>\n`;
+    html += `   🏷 ${hCodeDisplay} | Vendor: <b>${hVendor}</b>\n`;
     html += `   🔢 ចំនួនត្រូវទិញ: <b>${item.orderQuantity}</b> ${hUnit}\n`;
     if (hRemark) html += `   🚚 <i>${hRemark}</i>\n`;
     html += `\n`;
@@ -700,7 +713,7 @@ export const generateTelegramOrderContent = (
     // Markdown Item block
     text += `${idx + 1}. *${mName}*\n`;
     if (mKhmer) text += `   (${mKhmer})\n`;
-    text += `   🏷 Code: \`${mCode}\` | Vendor: ${mVendor}\n`;
+    text += `   🏷 ${mCodeDisplay} | Vendor: ${mVendor}\n`;
     text += `   🔢 ចំនួនត្រូវទិញ [${orderDay}]: *${item.orderQuantity}* ${mUnit}\n`;
     if (mRemark) text += `   🚚 ${mRemark}\n`;
   });
@@ -737,6 +750,7 @@ export const exportToSimplePOExcel = (items: RestockItem[], supplierFilter?: str
 
   const rows = filteredItems.map((item, index) => ({
     'ល.រ (No.)': index + 1,
+    'Item Code': item.product.itemCode || '',
     'បារកូដ (Barcode)': item.product.barcode,
     'ឈ្មោះទំនិញ (Product Name)': item.product.name,
     'ឈ្មោះខ្មែរ (Khmer Name)': item.product.khmerName || '',
@@ -758,6 +772,7 @@ export const exportToSimplePOExcel = (items: RestockItem[], supplierFilter?: str
   const totalQty = filteredItems.reduce((acc, curr) => acc + (curr.orderQuantity || 0), 0);
   rows.push({
     'ល.រ (No.)': '' as any,
+    'Item Code': '',
     'បារកូដ (Barcode)': '',
     'ឈ្មោះទំនិញ (Product Name)': 'សរុបរួម (GRAND TOTAL)',
     'ឈ្មោះខ្មែរ (Khmer Name)': `${filteredItems.length} មុខទំនិញ`,
@@ -772,6 +787,7 @@ export const exportToSimplePOExcel = (items: RestockItem[], supplierFilter?: str
   const worksheet = XLSX.utils.json_to_sheet(rows);
   worksheet['!cols'] = [
     { wch: 8 },  // No
+    { wch: 18 }, // Item Code
     { wch: 18 }, // Barcode
     { wch: 34 }, // Name
     { wch: 28 }, // Khmer Name

@@ -564,6 +564,7 @@ export const PrintPurchaseOrderModal: React.FC<PrintPurchaseOrderModalProps> = (
               <thead>
                 <tr className="border-y-2 border-slate-800 text-[11px] font-bold text-slate-900 uppercase">
                   <th className="py-2.5 px-2 text-center w-10">ល.រ</th>
+                  <th className="py-2.5 px-3">Item Code</th>
                   <th className="py-2.5 px-3">លេខ Barcode</th>
                   <th className="py-2.5 px-3">ឈ្មោះទំនិញ (Description)</th>
                   <th className="py-2.5 px-3">ផ្នែក (Category)</th>
@@ -575,7 +576,7 @@ export const PrintPurchaseOrderModal: React.FC<PrintPurchaseOrderModalProps> = (
               <tbody className="divide-y divide-slate-200">
                 {filteredItems.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-slate-400 italic">
+                    <td colSpan={8} className="py-12 text-center text-slate-400 italic">
                       <p className="font-semibold text-slate-600 mb-1">
                         មិនទាន់មានទំនិញក្នុងតារាងសម្រាប់បោះពុម្ពទេ
                       </p>
@@ -588,6 +589,9 @@ export const PrintPurchaseOrderModal: React.FC<PrintPurchaseOrderModalProps> = (
                   filteredItems.map((item, idx) => (
                     <tr key={item.id} className="print:break-inside-avoid">
                       <td className="py-2 px-2 text-center text-slate-500 font-mono">{idx + 1}</td>
+                      <td className="py-2 px-3 font-mono text-[11px] font-semibold text-indigo-700">
+                        {item.product.itemCode || <span className="text-slate-300">-</span>}
+                      </td>
                       <td className="py-2 px-3 font-mono text-[11px] text-slate-600">
                         {item.product.barcode}
                       </td>
@@ -609,7 +613,7 @@ export const PrintPurchaseOrderModal: React.FC<PrintPurchaseOrderModalProps> = (
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-slate-800 font-bold text-slate-900">
-                  <td colSpan={5} className="py-3 px-3 text-right text-xs">
+                  <td colSpan={6} className="py-3 px-3 text-right text-xs">
                     សរុបរួម ({filteredItems.length} មុខទំនិញ):
                   </td>
                   <td className="py-3 px-3 text-center text-blue-700 text-sm">{totalQty} ឯកតា</td>

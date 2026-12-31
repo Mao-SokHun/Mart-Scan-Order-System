@@ -74,6 +74,7 @@ export const ProductCatalogModal: React.FC<ProductCatalogModalProps> = ({
     if (!cleanQ) return matchesCat;
 
     const terms = cleanQ.split(/\s+/).filter(Boolean);
+    const prodItemCode = (p.itemCode || '').toLowerCase().replace(/\.0$/, '');
     const prodBarcode = (p.barcode || '').toLowerCase().replace(/\.0$/, '');
     const prodName = (p.name || '').toLowerCase();
     const prodKhmer = (p.khmerName || '').toLowerCase();
@@ -83,6 +84,7 @@ export const ProductCatalogModal: React.FC<ProductCatalogModalProps> = ({
     const matchesSearch = terms.every(term => 
       prodName.includes(term) ||
       prodKhmer.includes(term) ||
+      prodItemCode.includes(term) ||
       prodBarcode.includes(term) ||
       prodSupplier.includes(term) ||
       prodCategory.includes(term)
@@ -103,7 +105,7 @@ export const ProductCatalogModal: React.FC<ProductCatalogModalProps> = ({
       onClick={onClose}
     >
       <div 
-        className="relative w-full max-w-4xl bg-white rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col max-h-[92vh]"
+        className="relative w-full max-w-6xl bg-white rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col max-h-[92vh]"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -151,7 +153,7 @@ export const ProductCatalogModal: React.FC<ProductCatalogModalProps> = ({
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="ស្វែងរកតាមឈ្មោះ ឬ Barcode..."
+              placeholder="ស្វែងរកតាមឈ្មោះ, Item Code ឬ Barcode..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500/30 text-slate-800"
@@ -180,122 +182,274 @@ export const ProductCatalogModal: React.FC<ProductCatalogModalProps> = ({
           </div>
         </div>
 
-        {/* Product Grid / List */}
-        <div className="p-3.5 sm:p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3.5">
+        {/* Product Table (Desktop) & Card List (Mobile) */}
+        <div className="p-3.5 sm:p-5 overflow-y-auto flex-1">
           {filtered.length === 0 ? (
-            <div className="col-span-full py-12 text-center text-slate-400 text-xs">
+            <div className="py-12 text-center text-slate-400 text-xs">
               រកមិនឃើញទំនិញទេ
             </div>
           ) : (
-            filtered.slice(0, visibleLimit).map((prod) => {
-              const isAdded = recentlyAddedId === prod.id;
-              const isOutOfStock = prod.currentStock <= 0;
-              return (
-                <div
-                  key={prod.id}
-                  className="p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-2xl flex items-center justify-between gap-3 hover:bg-white hover:border-blue-200 hover:shadow-xs transition"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    {prod.image ? (
-                      <img
-                        src={prod.image}
-                        alt={prod.name}
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).style.display = 'none';
-                        }}
-                        className="w-12 h-12 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
-                      />
-                    ) : (
-                      <div className="w-12 h-12 rounded-xl bg-slate-200 flex items-center justify-center font-bold text-slate-400 shrink-0">
-                        {prod.name.charAt(0)}
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="font-semibold text-xs text-slate-800 truncate">
-                        {prod.name}
-                      </p>
-                      {prod.khmerName && (
-                        <p className="text-[11px] text-slate-500 truncate">
-                          {prod.khmerName}
-                        </p>
-                      )}
-                      <div className="flex items-center gap-1.5 mt-1">
-                        <span className="font-mono text-[10px] bg-slate-200/80 text-slate-700 px-1.5 py-0.5 rounded">
-                          {prod.barcode}
-                        </span>
-                        {isOutOfStock ? (
-                          <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
-                            អស់ស្តុក
-                          </span>
+            <>
+              {/* Mobile Cards */}
+              <div className="grid grid-cols-1 gap-2.5 md:hidden">
+                {filtered.slice(0, visibleLimit).map((prod) => {
+                  const isAdded = recentlyAddedId === prod.id;
+                  const isOutOfStock = prod.currentStock <= 0;
+                  return (
+                    <div
+                      key={prod.id}
+                      className="p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-2xl flex items-center justify-between gap-3 hover:bg-white hover:border-blue-200 hover:shadow-xs transition"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        {prod.image ? (
+                          <img
+                            src={prod.image}
+                            alt={prod.name}
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).style.display = 'none';
+                            }}
+                            className="w-12 h-12 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
+                          />
                         ) : (
-                          <span className="text-[10px] text-slate-500">
-                            សល់ {prod.currentStock} {prod.unit}
-                          </span>
+                          <div className="w-12 h-12 rounded-xl bg-slate-200 flex items-center justify-center font-bold text-slate-400 shrink-0">
+                            {prod.name.charAt(0)}
+                          </div>
                         )}
+                        <div className="min-w-0">
+                          <p className="font-semibold text-xs text-slate-800 truncate">
+                            {prod.name}
+                          </p>
+                          {prod.khmerName && (
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {prod.khmerName}
+                            </p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {prod.itemCode && (
+                              <span className="font-mono text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded">
+                                Item Code: {prod.itemCode}
+                              </span>
+                            )}
+                            <span className="font-mono text-[10px] bg-slate-200/80 text-slate-700 px-1.5 py-0.5 rounded">
+                              Barcode: {prod.barcode}
+                            </span>
+                            {isOutOfStock ? (
+                              <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
+                                អស់ស្តុក
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-slate-500">
+                                សល់ {prod.currentStock} {prod.unit}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
 
-                  <div className="flex flex-col items-end gap-1.5 shrink-0">
-                    <span className="text-[11px] text-slate-500 font-medium">
-                      {prod.category}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {onEditProduct && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onEditProduct(prod);
-                          }}
-                          className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition"
-                          title="កែប្រែ Barcode / ព័ត៌មានទំនិញ"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      {onDeleteProduct && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setProductToDelete(prod);
-                          }}
-                          className="p-1.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition"
-                          title="លុបទំនិញចេញពី Catalog"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleAdd(prod)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition ${
-                          isAdded
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white border border-blue-200'
-                        }`}
-                      >
-                        {isAdded ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>បានដាក់</span>
-                          </>
-                        ) : (
-                          <>
-                            <ShoppingCart className="w-3.5 h-3.5" />
-                            <span>+ ទិញ</span>
-                          </>
-                        )}
-                      </button>
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <span className="text-[11px] text-slate-500 font-medium">
+                          {prod.category}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {onEditProduct && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onEditProduct(prod);
+                              }}
+                              className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition"
+                              title="កែប្រែ Item Code / Barcode / ព័ត៌មានទំនិញ"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {onDeleteProduct && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setProductToDelete(prod);
+                              }}
+                              className="p-1.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition"
+                              title="លុបទំនិញចេញពី Catalog"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleAdd(prod)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition ${
+                              isAdded
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white border border-blue-200'
+                            }`}
+                          >
+                            {isAdded ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                <span>បានដាក់</span>
+                              </>
+                            ) : (
+                              <>
+                                <ShoppingCart className="w-3.5 h-3.5" />
+                                <span>+ ទិញ</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              );
-            })
+                  );
+                })}
+              </div>
+
+              {/* Desktop Product Table with distinct Item Code & Barcode columns */}
+              <div className="hidden md:block border border-slate-200 rounded-2xl overflow-hidden">
+                <table className="w-full text-left text-xs text-slate-700 border-collapse">
+                  <thead className="bg-slate-100/90 sticky top-0 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2.5 px-3 text-center w-10">#</th>
+                      <th className="py-2.5 px-3">Item Code</th>
+                      <th className="py-2.5 px-3">Barcode</th>
+                      <th className="py-2.5 px-3">ឈ្មោះទំនិញ (Product)</th>
+                      <th className="py-2.5 px-3">ផ្នែក / អ្នកផ្គត់ផ្គង់</th>
+                      <th className="py-2.5 px-3 text-center">ស្តុក</th>
+                      <th className="py-2.5 px-3 text-right">សកម្មភាព</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {filtered.slice(0, visibleLimit).map((prod, idx) => {
+                      const isAdded = recentlyAddedId === prod.id;
+                      const isOutOfStock = prod.currentStock <= 0;
+                      return (
+                        <tr key={prod.id} className="hover:bg-blue-50/40 transition">
+                          <td className="py-2.5 px-3 text-center font-mono text-[11px] text-slate-400">
+                            {idx + 1}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {prod.itemCode ? (
+                              <span className="font-mono text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-md inline-block">
+                                {prod.itemCode}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300 text-xs">-</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span className="font-mono text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-md inline-block">
+                              {prod.barcode}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {prod.image ? (
+                                <img
+                                  src={prod.image}
+                                  alt={prod.name}
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).style.display = 'none';
+                                  }}
+                                  className="w-9 h-9 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                                />
+                              ) : (
+                                <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center font-bold text-slate-400 shrink-0">
+                                  {prod.name.charAt(0)}
+                                </div>
+                              )}
+                              <div className="min-w-0 max-w-[260px]">
+                                <p className="font-semibold text-xs text-slate-800 truncate">
+                                  {prod.name}
+                                </p>
+                                {prod.khmerName && (
+                                  <p className="text-[11px] text-slate-500 truncate">
+                                    {prod.khmerName}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 max-w-[190px]">
+                            <span className="text-[11px] text-slate-700 font-medium block truncate">
+                              {prod.category}
+                            </span>
+                            <span className="text-[10px] text-slate-400 block truncate">
+                              {prod.supplierName}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            {isOutOfStock ? (
+                              <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
+                                អស់ស្តុក
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-slate-600 font-medium">
+                                {prod.currentStock} {prod.unit}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              {onEditProduct && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onEditProduct(prod);
+                                  }}
+                                  className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition"
+                                  title="កែប្រែ Item Code / Barcode / ព័ត៌មានទំនិញ"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {onDeleteProduct && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setProductToDelete(prod);
+                                  }}
+                                  className="p-1.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition"
+                                  title="លុបទំនិញចេញពី Catalog"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleAdd(prod)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition ${
+                                  isAdded
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white border border-blue-200'
+                                }`}
+                              >
+                                {isAdded ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>បានដាក់</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <ShoppingCart className="w-3.5 h-3.5" />
+                                    <span>+ ទិញ</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
           {filtered.length > visibleLimit && (
-            <div className="col-span-full pt-2 pb-1 flex justify-center">
+            <div className="pt-3 pb-1 flex justify-center">
               <button
                 type="button"
                 onClick={() => setVisibleLimit(prev => prev + 100)}
@@ -320,7 +474,11 @@ export const ProductCatalogModal: React.FC<ProductCatalogModalProps> = ({
             </span>
           ) : null
         }
-        submessage={productToDelete ? `Barcode: ${productToDelete.barcode} | ផ្នែក: ${productToDelete.category}` : undefined}
+        submessage={
+          productToDelete
+            ? `${productToDelete.itemCode ? `Item Code: ${productToDelete.itemCode} | ` : ''}Barcode: ${productToDelete.barcode} | ផ្នែក: ${productToDelete.category}`
+            : undefined
+        }
         confirmText="លុបទំនិញ"
         cancelText="បោះបង់"
         confirmButtonColor="bg-rose-600 hover:bg-rose-700 text-white"

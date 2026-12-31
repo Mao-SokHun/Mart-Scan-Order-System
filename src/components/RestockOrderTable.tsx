@@ -92,6 +92,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
     if (!cleanQ) return matchesSupplier && matchesZeroOnly;
 
     const terms = cleanQ.split(/\s+/).filter(Boolean);
+    const prodItemCode = (item.product.itemCode || '').toLowerCase().replace(/\.0$/, '');
     const prodBarcode = (item.product.barcode || '').toLowerCase().replace(/\.0$/, '');
     const prodName = (item.product.name || '').toLowerCase();
     const prodKhmer = (item.product.khmerName || '').toLowerCase();
@@ -101,6 +102,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
     const matchesSearch = terms.every(term => 
       prodName.includes(term) ||
       prodKhmer.includes(term) ||
+      prodItemCode.includes(term) ||
       prodBarcode.includes(term) ||
       prodCategory.includes(term) ||
       prodSupplier.includes(term)
@@ -381,7 +383,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="ស្វែងរកក្នុងតារាង..."
+                placeholder="ស្វែងរកតាមឈ្មោះ, Item Code, Barcode..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-8 pr-7 py-2 sm:py-1.5 bg-white border border-slate-200 rounded-xl sm:rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700"
@@ -674,8 +676,13 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
                         </button>
                       </div>
 
-                      {/* Barcode and Stock badges */}
+                      {/* Item Code, Barcode and Stock badges */}
                       <div className="flex items-center flex-wrap gap-1.5 mt-1">
+                        {item.product.itemCode && (
+                          <span className="font-mono text-[10px] font-semibold bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-200">
+                            Item Code: {item.product.itemCode}
+                          </span>
+                        )}
                         <span className="font-mono text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 flex items-center gap-1">
                           <span>{item.product.barcode}</span>
                           {onEditProduct && (
@@ -686,7 +693,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
                                 onEditProduct(item.product);
                               }}
                               className="text-slate-400 hover:text-amber-600 p-0.5 rounded transition"
-                              title="កែប្រែ Barcode / ទំនិញ"
+                              title="កែប្រែ Item Code / Barcode / ទំនិញ"
                             >
                               <Pencil className="w-2.5 h-2.5" />
                             </button>
@@ -834,6 +841,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
               <thead>
                 <tr className="bg-slate-100/70 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
                   <th className="py-3 px-3.5 text-center w-12">#</th>
+                  <th className="py-3 px-3">Item Code</th>
                   <th className="py-3 px-3">ទំនិញ / Barcode</th>
                   <th className="py-3 px-3">ផ្នែក (Category)</th>
                   <th className="py-3 px-3 text-center">ស្តុកសល់</th>
@@ -864,6 +872,17 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
                     >
                       <td className="py-3.5 px-3.5 text-center text-slate-400 font-mono text-[11px]">
                         {index + 1}
+                      </td>
+
+                      {/* Item Code (distinct from Barcode) */}
+                      <td className="py-3.5 px-3">
+                        {item.product.itemCode ? (
+                          <span className="font-mono text-[11px] font-semibold bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded border border-indigo-200/80 inline-block">
+                            {item.product.itemCode}
+                          </span>
+                        ) : (
+                          <span className="text-slate-300 text-xs">-</span>
+                        )}
                       </td>
 
                       {/* Product & Barcode */}
@@ -903,7 +922,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
                                       onEditProduct(item.product);
                                     }}
                                     className="text-slate-400 hover:text-amber-600 p-0.5 rounded transition"
-                                    title="កែប្រែ Barcode / ទំនិញ"
+                                    title="កែប្រែ Item Code / Barcode / ទំនិញ"
                                   >
                                     <Pencil className="w-2.5 h-2.5" />
                                   </button>
@@ -1047,7 +1066,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
               </tbody>
               <tfoot>
                 <tr className="bg-slate-50 border-t-2 border-slate-200 font-bold text-slate-800">
-                  <td colSpan={3} className="py-3.5 px-4 text-xs">
+                  <td colSpan={4} className="py-3.5 px-4 text-xs">
                     សរុបរួម ({filteredItems.length} មុខទំនិញ)
                   </td>
                   <td></td>

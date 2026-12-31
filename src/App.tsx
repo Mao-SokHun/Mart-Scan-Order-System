@@ -696,7 +696,10 @@ export const App: React.FC = () => {
     addToOrderNow: boolean,
     isEdit: boolean = false
   ): Promise<boolean> => {
-    let savedProd = targetProduct;
+    let savedProd: Product = {
+      ...targetProduct,
+      itemCode: targetProduct.itemCode?.trim() || undefined,
+    };
 
     if (isEdit) {
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {

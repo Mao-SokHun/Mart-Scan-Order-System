@@ -25,6 +25,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   const [linkSearchQuery, setLinkSearchQuery] = useState('');
   const [selectedProductToLink, setSelectedProductToLink] = useState<Product | null>(null);
 
+  const [itemCode, setItemCode] = useState('');
   const [barcode, setBarcode] = useState(initialBarcode);
   const [name, setName] = useState('');
   const [khmerName, setKhmerName] = useState('');
@@ -45,6 +46,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
     setActiveTab('create');
     setLinkSearchQuery('');
     setSelectedProductToLink(null);
+    setItemCode('');
     setName('');
     setKhmerName('');
     setCategory('ទំនិញប្រចាំថ្ងៃ (Daily)');
@@ -85,6 +87,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       if (editingProduct) {
+        setItemCode(editingProduct.itemCode || '');
         setBarcode(editingProduct.barcode || '');
         setName(editingProduct.name || '');
         setKhmerName(editingProduct.khmerName || '');
@@ -104,6 +107,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
         const cleanCat = (editingProduct.category || 'ផ្សេងៗ (Other)').replace(/\s*\((Dry|Chilled|Frozen)\)\s*/i, '').trim();
         setCategory(cleanCat || 'ផ្សេងៗ (Other)');
       } else {
+        setItemCode('');
         setBarcode(initialBarcode || '');
         setActiveTab('create');
       }
@@ -125,6 +129,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
     return products.filter(p =>
       (p.name || '').toLowerCase().includes(q) ||
       (p.khmerName || '').toLowerCase().includes(q) ||
+      (p.itemCode || '').toLowerCase().includes(q) ||
       (p.barcode || '').toLowerCase().includes(q) ||
       (p.supplierName || '').toLowerCase().includes(q)
     ).slice(0, 30);
@@ -138,6 +143,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
 
     const cleanBarcode = normalizeBarcode(barcode);
     if (!cleanBarcode) return;
+    const cleanItemCode = normalizeBarcode(itemCode);
 
     const parsedCost = Math.round(Math.max(0, parseFloat(costPrice) || 0) * 100) / 100;
     const parsedSelling = Math.round(Math.max(0, parseFloat(sellingPrice) || 0) * 100) / 100;
@@ -145,6 +151,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
 
     const targetProd: Product = {
       id: editingProduct ? editingProduct.id : `p-${Date.now()}`,
+      itemCode: cleanItemCode,
       barcode: cleanBarcode,
       name: name.trim(),
       khmerName: khmerName.trim() || undefined,
@@ -302,8 +309,9 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-slate-800 truncate">{prod.name}</p>
                         {prod.khmerName && <p className="text-[11px] text-slate-500 truncate">{prod.khmerName}</p>}
-                        <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-400 font-mono">
-                          <span>កូដបច្ចុប្បន្ន: {prod.barcode}</span>
+                        <div className="flex items-center flex-wrap gap-2 mt-0.5 text-[10px] text-slate-400 font-mono">
+                          {prod.itemCode && <span>Item Code: {prod.itemCode} •</span>}
+                          <span>Barcode: {prod.barcode}</span>
                           <span>•</span>
                           <span>{prod.category}</span>
                         </div>
@@ -372,18 +380,33 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                លេខកូដ Barcode <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={barcode}
-                onChange={(e) => setBarcode(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-semibold focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-                placeholder="ឧ. 8851234567890"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Item Code (កូដទំនិញ)
+                </label>
+                <input
+                  type="text"
+                  value={itemCode}
+                  onChange={(e) => setItemCode(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-semibold text-indigo-700 focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                  placeholder="ឧ. F030105000158 (ខុសពី Barcode)"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  លេខកូដ Barcode <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={barcode}
+                  onChange={(e) => setBarcode(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-semibold focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                  placeholder="ឧ. 8851234567890"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
