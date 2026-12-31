@@ -105,22 +105,22 @@ export const ProductCatalogModal: React.FC<ProductCatalogModalProps> = ({
       onClick={onClose}
     >
       <div 
-        className="relative w-full max-w-6xl bg-white rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col max-h-[92vh]"
+        className="relative w-full max-w-6xl bg-white rounded-t-3xl sm:rounded-3xl overflow-visible shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh]"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200">
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
-              <Package className="w-5 h-5" />
+        <div className="flex items-center justify-between px-3.5 sm:px-6 py-3 sm:py-4 bg-slate-50 border-b border-slate-200 gap-2 shrink-0 rounded-t-3xl">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="p-2 bg-blue-50 text-blue-600 rounded-xl shrink-0">
+              <Package className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h3 className="font-bold text-slate-800 text-sm sm:text-base">បញ្ជីទំនិញ (Catalog)</h3>
-              <p className="text-[11px] sm:text-xs text-slate-500">មានសរុប {products.length} មុខទំនិញ</p>
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-800 text-xs sm:text-base truncate">បញ្ជីទំនិញ (Catalog)</h3>
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate">មានសរុប {products.length} មុខទំនិញ</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {onOpenImportExcel && (
               <button
                 onClick={onOpenImportExcel}
@@ -183,7 +183,7 @@ export const ProductCatalogModal: React.FC<ProductCatalogModalProps> = ({
         </div>
 
         {/* Product Table (Desktop) & Card List (Mobile) */}
-        <div className="p-3.5 sm:p-5 overflow-y-auto flex-1">
+        <div className="p-3.5 sm:p-5 overflow-y-auto overscroll-contain flex-1 sm:rounded-b-3xl">
           {filtered.length === 0 ? (
             <div className="py-12 text-center text-slate-400 text-xs">
               រកមិនឃើញទំនិញទេ

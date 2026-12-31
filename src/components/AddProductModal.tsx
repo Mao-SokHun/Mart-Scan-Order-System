@@ -208,7 +208,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
       onClick={onClose}
     >
       <div 
-        className="relative w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col max-h-[92vh]"
+        className="relative w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh]"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -268,7 +268,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
 
         {/* Tab Content: Link Scanned Barcode to Existing Product */}
         {!editingProduct && activeTab === 'link' && initialBarcode ? (
-          <div className="p-4 sm:p-6 overflow-y-auto space-y-3.5">
+          <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain space-y-3.5">
             <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div>
@@ -372,7 +372,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
           </div>
         ) : (
           /* Form Body */
-          <form onSubmit={handleSubmit} className="p-4 sm:p-6 overflow-y-auto space-y-3.5 sm:space-y-4">
+          <form onSubmit={handleSubmit} className="p-4 sm:p-6 overflow-y-auto overscroll-contain space-y-3.5 sm:space-y-4">
             {!editingProduct && initialBarcode && (
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />

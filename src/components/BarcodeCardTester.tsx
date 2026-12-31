@@ -228,8 +228,8 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
         </div>
       </div>
 
-      {/* Barcode cards grid: spacious 3-col desktop & 275px mobile cards so every Code128 bar scans crisply */}
-      <div className="flex sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5 overflow-x-auto pb-2 sm:pb-0 scrollbar-none">
+      {/* Barcode cards grid: spacious 3-col desktop & smooth snap-scrolling mobile cards */}
+      <div className="flex sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5 overflow-x-auto snap-x snap-mandatory pb-2 sm:pb-0">
         {displayProducts.length === 0 ? (
           <div className="col-span-full py-8 text-center text-xs text-slate-400 w-full">
             រកមិនឃើញទំនិញ «{searchTerm}» ទេ
@@ -238,7 +238,7 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
           displayProducts.map((prod) => (
             <div
               key={prod.id}
-              className="w-[275px] sm:w-auto bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 rounded-2xl p-3 flex flex-col justify-between transition group shrink-0 sm:shrink"
+              className="w-[275px] sm:w-auto snap-start bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 rounded-2xl p-3 flex flex-col justify-between transition group shrink-0 sm:shrink"
             >
               <div>
                 <div className="flex items-center justify-between gap-1 mb-1.5">

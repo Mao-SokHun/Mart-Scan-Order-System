@@ -263,7 +263,7 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
       onClick={() => { if (!isSending) onClose(); }}
     >
       <div 
-        className="relative w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-sky-100 flex flex-col max-h-[92vh] overflow-hidden my-auto"
+        className="relative w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-sky-100 flex flex-col max-h-[92dvh] overflow-hidden my-auto"
         onClick={e => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -295,7 +295,7 @@ export const TelegramSendModal: React.FC<TelegramSendModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
+        <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain space-y-4">
           {/* Bot Connection Card */}
           <div className="p-4 rounded-2xl bg-gradient-to-br from-sky-50 to-blue-50/50 border border-sky-100 space-y-2.5">
             <div className="flex items-center justify-between">

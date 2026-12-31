@@ -3,9 +3,19 @@
 @tailwind utilities;
 
 @layer base {
-  body {
+  html, body {
     font-family: 'Kantumruy Pro', 'Inter', system-ui, sans-serif;
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: contain;
+  }
+}
+
+/* Prevent iOS Safari / Android mobile browsers from auto-zooming page when tapping form inputs */
+@media screen and (max-width: 767px) {
+  input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select {
+    font-size: 16px !important;
   }
 }
 

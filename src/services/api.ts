@@ -18,7 +18,10 @@ export const api = {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 4000);
 
-      const res = await fetch(`${API_BASE_URL}/health`, { signal: controller.signal });
+      const res = await fetch(`${API_BASE_URL}/health`, {
+        signal: controller.signal,
+        cache: 'no-store'
+      });
       clearTimeout(timeoutId);
 
       if (!res.ok) throw new Error('Health check failed');
@@ -70,7 +73,7 @@ export const api = {
   },
 
   async getRestockItems(): Promise<RestockItem[]> {
-    const res = await fetch(`${API_BASE_URL}/restock`);
+    const res = await fetch(`${API_BASE_URL}/restock`, { cache: 'no-store' });
     if (!res.ok) throw new Error('Failed to fetch restock items');
     return res.json();
   },
@@ -164,7 +167,7 @@ export const api = {
   // Telegram Bot integration methods
   async getTelegramSettings(): Promise<{ chatId: string | null; botUsername: string; botLink: string }> {
     try {
-      const res = await fetch(`${API_BASE_URL}/telegram/settings`);
+      const res = await fetch(`${API_BASE_URL}/telegram/settings`, { cache: 'no-store' });
       if (!res.ok) throw new Error('Failed to fetch telegram settings');
       return res.json();
     } catch {
@@ -197,7 +200,7 @@ export const api = {
     lastActive: string;
     lastText?: string;
   }>; error?: string }> {
-    const res = await fetch(`${API_BASE_URL}/telegram/updates`);
+    const res = await fetch(`${API_BASE_URL}/telegram/updates`, { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || 'Failed to fetch Telegram updates');

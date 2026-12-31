@@ -743,24 +743,22 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
 
                         <div className="relative">
                           <input
-                            type="number"
+                            type="text"
                             inputMode="numeric"
                             pattern="[0-9]*"
-                            min="0"
                             placeholder="0"
-                            value={item.orderQuantity === 0 ? '' : item.orderQuantity}
+                            value={item.orderQuantity === 0 ? '' : String(item.orderQuantity)}
                             onFocus={(e) => e.target.select()}
                             onKeyDown={(e) => {
-                              if (['e', 'E', '+', '-'].includes(e.key)) e.preventDefault();
                               if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                             }}
                             onChange={(e) => {
-                              const normalized = e.target.value.replace(/[០-៩]/g, d => String(d.charCodeAt(0) - 6064));
+                              const normalized = e.target.value.replace(/[០-៩]/g, d => String.fromCharCode(d.charCodeAt(0) - 6064));
                               const raw = normalized.replace(/[^0-9]/g, '');
                               const num = raw === '' ? 0 : Math.min(99999, parseInt(raw, 10) || 0);
                               onUpdateQuantity(item.id, num);
                             }}
-                            className={`w-16 h-10 text-center text-sm font-extrabold rounded-xl border focus:outline-none focus:ring-2 focus:ring-blue-500/40 ${
+                            className={`w-[72px] h-10 text-center text-base font-extrabold rounded-xl border focus:outline-none focus:ring-2 focus:ring-blue-500/40 ${
                               isZeroQty 
                                 ? 'bg-amber-100 border-amber-400 text-amber-900 shadow-[0_0_8px_rgba(245,158,11,0.4)]' 
                                 : 'bg-white border-slate-300 text-slate-900'
@@ -798,7 +796,7 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
                           key={step}
                           type="button"
                           onClick={() => onUpdateQuantity(item.id, (item.orderQuantity || 0) + step)}
-                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 active:bg-blue-100 text-slate-700 hover:text-blue-700 border border-slate-200 text-[11px] font-bold active:scale-95 transition shadow-2xs shrink-0"
+                          className="px-3 py-1.5 rounded-lg bg-white hover:bg-blue-50 active:bg-blue-100 text-slate-700 hover:text-blue-700 border border-slate-200 text-xs font-bold active:scale-95 transition shadow-2xs shrink-0"
                         >
                           +{step}
                         </button>
@@ -994,19 +992,17 @@ export const RestockOrderTable: React.FC<RestockOrderTableProps> = ({
                             </button>
                             
                             <input
-                              type="number"
+                              type="text"
                               inputMode="numeric"
                               pattern="[0-9]*"
-                              min="0"
                               placeholder="0"
-                              value={item.orderQuantity === 0 ? '' : item.orderQuantity}
+                              value={item.orderQuantity === 0 ? '' : String(item.orderQuantity)}
                               onFocus={(e) => e.target.select()}
                               onKeyDown={(e) => {
-                                if (['e', 'E', '+', '-'].includes(e.key)) e.preventDefault();
                                 if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                               }}
                               onChange={(e) => {
-                                const normalized = e.target.value.replace(/[០-៩]/g, d => String(d.charCodeAt(0) - 6064));
+                                const normalized = e.target.value.replace(/[០-៩]/g, d => String.fromCharCode(d.charCodeAt(0) - 6064));
                                 const raw = normalized.replace(/[^0-9]/g, '');
                                 const num = raw === '' ? 0 : Math.min(99999, parseInt(raw, 10) || 0);
                                 onUpdateQuantity(item.id, num);

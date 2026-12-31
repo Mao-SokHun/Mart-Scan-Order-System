@@ -637,7 +637,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
       onClick={() => { if (!isSubmitting) onClose(); }}
     >
       <div
-        className="relative w-full max-w-4xl bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col max-h-[92vh]"
+        className="relative w-full max-w-4xl bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh]"
         onClick={e => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -667,7 +667,7 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
         </div>
 
         {/* Modal Content */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
+        <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain flex-1 space-y-4">
           {/* Success Banner */}
           {successCount !== null && (
             <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-2xl text-emerald-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in shadow-xs">

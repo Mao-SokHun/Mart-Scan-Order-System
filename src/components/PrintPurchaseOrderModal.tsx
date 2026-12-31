@@ -225,15 +225,15 @@ export const PrintPurchaseOrderModal: React.FC<PrintPurchaseOrderModalProps> = (
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/70 backdrop-blur-xs overflow-y-auto print:static print:block print:p-0 print:bg-white print:overflow-visible animate-fade-in"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 bg-black/70 backdrop-blur-xs print:static print:block print:p-0 print:bg-white print:overflow-visible animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto print:border-none print:shadow-none print:rounded-none print:static print:max-w-none print:w-full print:overflow-visible"
+        className="relative w-full max-w-4xl max-h-[94dvh] flex flex-col bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-visible sm:my-auto print:border-none print:shadow-none print:rounded-none print:static print:max-w-none print:max-h-none print:w-full print:overflow-visible"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header toolbar (Hidden when printing) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3.5 bg-slate-900 text-white print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3 sm:py-3.5 bg-slate-900 text-white shrink-0 rounded-t-3xl print:hidden">
           <div className="flex items-center gap-2">
             <FileDown className="w-5 h-5 text-rose-400 shrink-0" />
             <div>
@@ -305,7 +305,7 @@ export const PrintPurchaseOrderModal: React.FC<PrintPurchaseOrderModalProps> = (
         </div>
 
         {/* Template Configuration & Mode Switcher Strip (Hidden when printing) */}
-        <div className="px-4 sm:px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-col gap-2.5 print:hidden">
+        <div className="px-4 sm:px-6 py-2.5 sm:py-3 bg-slate-50 border-b border-slate-200 flex flex-col gap-2 shrink-0 print:hidden">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {/* Layout tabs */}
             <div className="inline-flex p-0.5 rounded-xl bg-slate-200/80 border border-slate-200">
@@ -401,10 +401,10 @@ export const PrintPurchaseOrderModal: React.FC<PrintPurchaseOrderModalProps> = (
         </div>
 
         {/* Printable Document Area */}
-        <div className="p-6 sm:p-10 font-khmer text-slate-800 bg-white min-h-[480px]">
+        <div className="p-4 sm:p-8 lg:p-10 font-khmer text-slate-800 bg-white flex-1 overflow-y-auto overscroll-contain sm:rounded-b-3xl print:overflow-visible">
           {/* Invoice Header */}
-          <div className="flex justify-between items-start border-b-2 border-slate-800 pb-5 mb-5">
-            <div className="flex-1 mr-4">
+          <div className="flex flex-col sm:flex-row justify-between items-start gap-3 border-b-2 border-slate-800 pb-4 sm:pb-5 mb-4 sm:mb-5">
+            <div className="flex-1 w-full sm:mr-4">
               <input
                 type="text"
                 value={martName}
@@ -434,19 +434,21 @@ export const PrintPurchaseOrderModal: React.FC<PrintPurchaseOrderModalProps> = (
               </div>
             </div>
 
-            <div className="text-right shrink-0">
-              <span className="inline-block bg-slate-900 text-white px-3 py-1 rounded text-xs font-bold uppercase tracking-widest mb-1.5">
+            <div className="text-left sm:text-right shrink-0 w-full sm:w-auto flex sm:block items-center justify-between">
+              <span className="inline-block bg-slate-900 text-white px-3 py-1 rounded text-xs font-bold uppercase tracking-widest sm:mb-1.5">
                 Purchase Order
               </span>
-              <p className="font-mono text-xs font-bold text-slate-700">{poNumber}</p>
-              <p className="text-xs text-slate-500">
-                កាលបរិច្ឆេទ: {new Date().toLocaleDateString('km-KH')}
-              </p>
+              <div>
+                <p className="font-mono text-xs font-bold text-slate-700">{poNumber}</p>
+                <p className="text-xs text-slate-500">
+                  កាលបរិច្ឆេទ: {new Date().toLocaleDateString('km-KH')}
+                </p>
+              </div>
             </div>
           </div>
 
           {/* Supplier Summary Info */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 mb-5 text-xs grid grid-cols-2 gap-4">
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 mb-5 text-xs grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
             <div>
               <span className="text-slate-400 font-semibold block uppercase text-[10px]">
                 ផ្ញើជូនអ្នកផ្គត់ផ្គង់ (Vendor / Supplier)
@@ -624,7 +626,7 @@ export const PrintPurchaseOrderModal: React.FC<PrintPurchaseOrderModalProps> = (
           )}
 
           {/* Signature Sections */}
-          <div className="grid grid-cols-3 gap-6 pt-10 mt-10 border-t border-slate-200 text-center text-xs print:break-inside-avoid">
+          <div className="grid grid-cols-3 gap-3 sm:gap-6 pt-8 sm:pt-10 mt-8 sm:mt-10 border-t border-slate-200 text-center text-[11px] sm:text-xs print:break-inside-avoid">
             <div>
               <div className="border-b border-slate-400 pb-1 mb-2"></div>
               <p className="font-semibold text-slate-800">អ្នករៀបចំបញ្ជី (Staff)</p>

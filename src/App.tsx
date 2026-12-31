@@ -223,6 +223,7 @@ export const App: React.FC = () => {
 
   // Lightweight restock-only sync for real-time cross-device updates
   const isSyncingRestockRef = useRef(false);
+  const lastProductSyncRef = useRef<number>(0);
   const syncRestockFromDb = useCallback(async () => {
     if (isSyncingRestockRef.current) return;
     isSyncingRestockRef.current = true;
@@ -284,6 +285,16 @@ export const App: React.FC = () => {
     const handleFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
         syncRestockFromDb();
+        const now = Date.now();
+        if (now - lastProductSyncRef.current > 10000 && navigator.onLine !== false) {
+          lastProductSyncRef.current = now;
+          api.getProducts().then(dbProds => {
+            if (Array.isArray(dbProds)) {
+              setProducts(dbProds);
+              saveProducts(dbProds);
+            }
+          }).catch(() => {});
+        }
       }
     };
 
@@ -852,8 +863,27 @@ export const App: React.FC = () => {
     });
   };
 
+  // Lock background page scroll while any modal overlay is open (prevents iOS/Android rubber-band scroll behind modals)
+  const hasAnyModalOpen =
+    isCameraOpen ||
+    isAddProductOpen ||
+    isCatalogOpen ||
+    isPrintPOOpen ||
+    isImportExcelOpen ||
+    isTelegramModalOpen ||
+    appConfirm.isOpen;
+
+  useEffect(() => {
+    if (!hasAnyModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [hasAnyModalOpen]);
+
   return (
-    <div className="min-h-screen bg-slate-100/60 pb-24 sm:pb-16">
+    <div className="min-h-screen bg-slate-100/60 pb-28 sm:pb-16 overflow-x-hidden">
       {/* Top Navigation Bar */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-2xs print:hidden">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
@@ -1101,9 +1131,9 @@ export const App: React.FC = () => {
         />
       </main>
 
-      {/* Toast Notification (Mobile friendly position & boundary) */}
+      {/* Toast Notification (Positioned cleanly above mobile bottom bar with smooth fade-in) */}
       {toast && (
-        <div className="fixed bottom-4 sm:bottom-6 right-4 sm:right-6 left-4 sm:left-auto max-w-sm z-50 animate-bounce print:hidden">
+        <div className="fixed bottom-20 sm:bottom-6 right-4 sm:right-6 left-4 sm:left-auto max-w-sm z-50 animate-fade-in print:hidden pointer-events-none">
           <div className={`px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 text-xs font-semibold ${
             toast.type === 'success' 
               ? 'bg-slate-900 text-white border-slate-800' 
@@ -1214,8 +1244,8 @@ export const App: React.FC = () => {
         onCancel={() => setAppConfirm(prev => ({ ...prev, isOpen: false }))}
       />
 
-      {/* Mobile Sticky Bottom Bar (Thumb-friendly scanner and order total) */}
-      <div className="md:hidden print:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200/90 px-3.5 py-2.5 flex items-center justify-between z-30 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+      {/* Mobile Sticky Bottom Bar (Thumb-friendly scanner and order total with iOS safe area) */}
+      <div className="md:hidden print:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200/90 px-3.5 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] flex items-center justify-between z-30 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
         <button
           type="button"
           onClick={() => {

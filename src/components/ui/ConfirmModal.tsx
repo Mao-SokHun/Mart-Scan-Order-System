@@ -66,7 +66,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       onClick={onCancel}
     >
       <div
-        className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden p-6 sm:p-7 animate-in fade-in zoom-in-95 duration-150"
+        className="relative w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain bg-white rounded-3xl shadow-2xl border border-slate-100 p-5 sm:p-7 animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
