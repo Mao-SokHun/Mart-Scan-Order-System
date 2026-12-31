@@ -220,6 +220,7 @@ export const api = {
     excelBase64?: string;
     fileName?: string;
     caption?: string;
+    personalOnly?: boolean;
   }): Promise<{
     success: boolean;
     message?: string;

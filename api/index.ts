@@ -1290,9 +1290,13 @@ app.get('/api/telegram/updates', async (req: Request, res: Response) => {
       console.warn('Telegram getUpdates request warning:', fetchErr);
     }
 
-    const chats = Array.from(chatsMap.values()).sort(
-      (a, b) => new Date(b.lastActive).getTime() - new Date(a.lastActive).getTime()
-    );
+    // Sort: personal private accounts first, then most recently active
+    const chats = Array.from(chatsMap.values()).sort((a, b) => {
+      const aPrivate = a.type === 'private' ? 0 : 1;
+      const bPrivate = b.type === 'private' ? 0 : 1;
+      if (aPrivate !== bPrivate) return aPrivate - bPrivate;
+      return new Date(b.lastActive).getTime() - new Date(a.lastActive).getTime();
+    });
 
     // 3. Persist consolidated chats map back into Neon PostgreSQL
     if (chats.length > 0) {
@@ -1360,6 +1364,7 @@ app.post('/api/telegram/send', async (req: Request, res: Response) => {
       excelBase64,
       fileName,
       caption,
+      personalOnly,
       botToken: customToken
     } = req.body || {};
 
@@ -1386,9 +1391,17 @@ app.post('/api/telegram/send', async (req: Request, res: Response) => {
     const isNumeric = /^-?\d+$/.test(cleanChatId);
     if (!isNumeric) {
       const searchTarget = cleanChatId.replace(/^@/, '').toLowerCase().trim();
+      const compactTarget = searchTarget.replace(/[^a-z0-9\u1780-\u17FF]/g, '');
       let foundId: string | null = null;
+      const availableChats: Array<{ id: string; type: string; name: string; username: string }> = [];
 
-      // 1. Try resolving from live getUpdates
+      const collectChat = (c: { id: string; type: string; name: string; username: string }) => {
+        if (!c.id) return;
+        if (personalOnly && c.type && c.type !== 'private') return;
+        if (!availableChats.some(x => x.id === c.id)) availableChats.push(c);
+      };
+
+      // 1. Gather live getUpdates chats (and prefer private personal accounts first)
       try {
         const tgRes = await fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=100&offset=-100`, {
           signal: AbortSignal.timeout(8000)
@@ -1401,50 +1414,91 @@ app.post('/api/telegram/send', async (req: Request, res: Response) => {
             const from = msg?.from;
             if (!chat || !chat.id) continue;
 
-            const uName = (chat.username || from?.username || '').toLowerCase().trim();
-            const fName = `${from?.first_name || chat.first_name || ''} ${from?.last_name || chat.last_name || ''}`.toLowerCase().trim();
-
-            if (uName === searchTarget || fName === searchTarget || (searchTarget.length > 2 && fName.includes(searchTarget))) {
-              foundId = String(chat.id);
-              break;
-            }
+            const uName = (chat.username || from?.username || '').trim();
+            const fName = `${from?.first_name || chat.first_name || ''} ${from?.last_name || chat.last_name || ''}`.trim() || chat.title || '';
+            collectChat({
+              id: String(chat.id),
+              type: String(chat.type || 'private'),
+              name: fName,
+              username: uName
+            });
           }
         }
       } catch (lookupErr) {
         console.warn('Telegram username resolution via live getUpdates failed:', lookupErr);
       }
 
-      // 2. Fallback to DB cached chats in app_settings (in case getUpdates was cleared by Telegram after 24h)
-      if (!foundId) {
-        try {
-          const dbRow = await pool.query("SELECT value FROM app_settings WHERE key = 'telegram_known_chats' LIMIT 1;");
-          if (dbRow.rows.length > 0 && dbRow.rows[0].value) {
-            const cachedChats = JSON.parse(dbRow.rows[0].value);
-            if (Array.isArray(cachedChats)) {
-              for (const c of cachedChats) {
-                const uName = (c.username || '').toLowerCase().trim();
-                const fName = (c.name || '').toLowerCase().trim();
-                if (uName === searchTarget || fName === searchTarget || (searchTarget.length > 2 && fName.includes(searchTarget))) {
-                  foundId = String(c.id);
-                  break;
-                }
-              }
+      // 2. Also include DB cached chats in app_settings (in case getUpdates expired after 24h)
+      try {
+        const dbRow = await pool.query("SELECT value FROM app_settings WHERE key = 'telegram_known_chats' LIMIT 1;");
+        if (dbRow.rows.length > 0 && dbRow.rows[0].value) {
+          const cachedChats = JSON.parse(dbRow.rows[0].value);
+          if (Array.isArray(cachedChats)) {
+            for (const c of cachedChats) {
+              collectChat({
+                id: String(c.id || ''),
+                type: String(c.type || 'private'),
+                name: String(c.name || ''),
+                username: String(c.username || '')
+              });
             }
           }
-        } catch (dbErr) {
-          console.warn('Telegram username resolution via DB cache failed:', dbErr);
+        }
+      } catch (dbErr) {
+        console.warn('Telegram username resolution via DB cache failed:', dbErr);
+      }
+
+      // Prioritize private chats during lookup
+      availableChats.sort((a, b) => (a.type === 'private' ? 0 : 1) - (b.type === 'private' ? 0 : 1));
+
+      // Tier 1: Exact username or full name match
+      const exactMatch = availableChats.find(c => {
+        const u = c.username.toLowerCase();
+        const n = c.name.toLowerCase();
+        return u === searchTarget || n === searchTarget;
+      });
+      if (exactMatch) {
+        foundId = exactMatch.id;
+      }
+
+      // Tier 2: Substring / compact name match (handles e.g. "@sokhunmao" vs "Mao SokHun" / "@sokhun_MSH")
+      if (!foundId && compactTarget.length >= 3) {
+        const nameTokens = (s: string) => s.toLowerCase().split(/[\s_.-]+/).filter(Boolean);
+        const matches = availableChats.filter(c => {
+          const u = c.username.toLowerCase();
+          const n = c.name.toLowerCase();
+          const uCompact = u.replace(/[^a-z0-9]/g, '');
+          const nCompact = n.replace(/[^a-z0-9\u1780-\u17FF]/g, '');
+          const nReversedCompact = nameTokens(c.name).reverse().join('').replace(/[^a-z0-9\u1780-\u17FF]/g, '');
+          return (
+            n.includes(searchTarget) ||
+            uCompact === compactTarget ||
+            nCompact === compactTarget ||
+            nReversedCompact === compactTarget
+          );
+        });
+        if (matches.length === 1) {
+          foundId = matches[0].id;
         }
       }
 
+      const personalHints = availableChats
+        .filter(c => c.type === 'private')
+        .slice(0, 3)
+        .map(c => (c.username ? `@${c.username}` : c.name))
+        .join(', ');
+
       if (foundId) {
         cleanChatId = foundId;
-      } else if (cleanChatId.startsWith('@')) {
-        // If cleanChatId is formatted as @channelusername, pass it directly as Telegram allows public channels
-        // Telegram API will return error if invalid or private
+      } else if (cleanChatId.startsWith('@') && !personalOnly) {
+        // Only public @channels/supergroups accept raw @username in Telegram Bot API
       } else {
+        const hintLine = personalHints
+          ? `\n👤 គណនីផ្ទាល់ខ្លួនដែលបាន Start រួច៖ ${personalHints}`
+          : '';
         return res.status(400).json({
           success: false,
-          error: `រកមិនឃើញគណនី Telegram «${chatId}» ក្នុង Bot នៅឡើយទេ!\n👉 សូមប្រាកដថា User បានចុច "START" លើ Bot ${botMention} រួចហើយ ឬចុច "🔍 រក Username ស្វ័យប្រវត្តិ"។`
+          error: `រកមិនឃើញគណនីផ្ទាល់ខ្លួន «${chatId}» លើ Bot ${botMention} ទេ!${hintLine}\n👉 សូមចុច "START" លើ Bot ${botMention} រួចជ្រើសរើសឈ្មោះគណនីពីបញ្ជី។`
         });
       }
     }
@@ -1571,7 +1625,7 @@ app.post('/api/telegram/send', async (req: Request, res: Response) => {
     if (!documentSent && !messageSent && lastTelegramError) {
       let friendlyError = lastTelegramError;
       if (lastTelegramError.includes('chat not found')) {
-        friendlyError = `រកមិនឃើញ Chat ID នេះទេ! សូមប្រាកដថាអ្នកបានចុច Start លើ Bot ${botMention} ឬ Add Bot ចូលក្នុង Telegram Group រួចហើយ។`;
+        friendlyError = `រកមិនឃើញគណនី Telegram ផ្ទាល់ខ្លួននេះទេ! សូមប្រាកដថាអ្នកបានចុច START លើ Bot ${botMention} រួចចុច «🔍 រក Username ស្វ័យប្រវត្តិ» ដើម្បីជ្រើសរើសឈ្មោះគណនីត្រឹមត្រូវ។`;
       } else if (lastTelegramError.includes('bot was blocked')) {
         friendlyError = `Bot ត្រូវបាន Block! សូម Unblock Bot ${botMention} ក្នុង Telegram។`;
       } else if (lastTelegramError.includes('not enough rights')) {
