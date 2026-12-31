@@ -268,9 +268,14 @@ export const ImportProductsModal: React.FC<ImportProductsModalProps> = ({
           const name = String(row[nameCol] ?? '').trim();
           if (!name) continue;
 
-          // Ignore subtotal/summary rows like "សរុបផ្នែក Daily" or "GRAND TOTAL"
-          const lowerName = name.toLowerCase();
-          if (lowerName.includes('សរុប') || lowerName.includes('total') || lowerName.includes('subtotal')) {
+          // Ignore summary/subtotal rows like "សរុបផ្នែក Daily", "GRAND TOTAL", "Subtotal"
+          // without skipping real products containing "Total" (e.g. "Colgate Total", "Total Care").
+          const trimmedLowerName = name.trim().toLowerCase();
+          if (
+            trimmedLowerName.startsWith('សរុប') ||
+            /^(grand\s*total|sub[\s-]*total)(\s*[:(\-]|$|\s+\d)/.test(trimmedLowerName) ||
+            /^total(\s*[:(\-]|$|\s+(items?|qty|quantity|amount|price|ចំនួន))/.test(trimmedLowerName)
+          ) {
             continue;
           }
 
