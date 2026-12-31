@@ -993,6 +993,7 @@ export const App: React.FC = () => {
             products={products}
             onSimulateScan={handleScan}
             onClose={() => setShowTestSheet(false)}
+            onShowToast={showToast}
           />
         )}
 
@@ -1193,6 +1194,7 @@ export const App: React.FC = () => {
           handleOpenEditProduct(product);
         }}
         onResetDemoData={handleResetDemoData}
+        onShowToast={showToast}
       />
 
       {/* Import Products from Excel Modal */}

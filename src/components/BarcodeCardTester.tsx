@@ -2,12 +2,14 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import JsBarcode from 'jsbarcode';
 import { Product } from '../types';
 import { normalizeBarcode, isCode128Encodable } from '../utils/barcode';
-import { ScanBarcode, Zap, Search, X, Maximize2, Copy, Check, ChevronDown, Clock, ArrowDownAZ } from 'lucide-react';
+import { exportBarcodesPdf } from '../utils/barcodePdf';
+import { ScanBarcode, Zap, Search, X, Maximize2, Copy, Check, ChevronDown, Clock, ArrowDownAZ, FileDown, RefreshCw } from 'lucide-react';
 
 interface BarcodeCardTesterProps {
   products: Product[];
   onSimulateScan: (barcode: string) => void;
   onClose?: () => void;
+  onShowToast?: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
 /**
@@ -89,12 +91,14 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
   products,
   onSimulateScan,
   onClose,
+  onShowToast,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortMode, setSortMode] = useState<'recent' | 'alpha'>('recent');
   const [zoomedProduct, setZoomedProduct] = useState<Product | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(12);
   const [copiedBarcode, setCopiedBarcode] = useState<string | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const filteredProducts = useMemo(() => {
     const q = normalizeBarcode(searchTerm).toLowerCase();
@@ -137,6 +141,31 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
     } catch {}
     setCopiedBarcode(code);
     setTimeout(() => setCopiedBarcode(null), 1200);
+  };
+
+  const handleExportPdf = async () => {
+    if (filteredProducts.length === 0 || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const res = await exportBarcodesPdf(filteredProducts, {
+        subtitle: searchTerm
+          ? `តម្រង "${searchTerm}" (${filteredProducts.length} មុខ)  •  ស្កេនតាមកាមេរ៉ា ឬកាំភ្លើង Scan`
+          : undefined,
+      });
+      if (res.success && onShowToast) {
+        onShowToast(
+          `បានទាញយក PDF Barcode "${res.filename}" (${res.exportedCount} មុខ • ${res.pageCount} ទំព័រ) រួចរាល់!`,
+          'success'
+        );
+      }
+    } catch (err: any) {
+      console.error('Export barcodes PDF error:', err);
+      if (onShowToast) {
+        onShowToast(`មិនអាចបង្កើត PDF Barcode បានទេ: ${err?.message || 'Error'}`, 'error');
+      }
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   useEffect(() => {
@@ -214,6 +243,21 @@ export const BarcodeCardTester: React.FC<BarcodeCardTesterProps> = ({
               </button>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={filteredProducts.length === 0 || isExportingPdf}
+            className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-sm transition active:scale-95"
+            title="Export Barcode ទាំងអស់ជាឯកសារ PDF (A4) សម្រាប់ព្រីន ឬស្កេន"
+          >
+            {isExportingPdf ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FileDown className="w-3.5 h-3.5" />
+            )}
+            <span>{isExportingPdf ? 'កំពុងបង្កើត PDF...' : `Export Barcode PDF (${filteredProducts.length})`}</span>
+          </button>
 
           {onClose && (
             <button

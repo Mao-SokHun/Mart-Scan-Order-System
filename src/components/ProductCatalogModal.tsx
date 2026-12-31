@@ -2,7 +2,8 @@ import React, { useState, useMemo } from 'react';
 import { Product } from '../types';
 import { CustomSelect, SelectOption } from './ui/CustomSelect';
 import { ConfirmModal } from './ui/ConfirmModal';
-import { X, Search, Plus, PlusCircle, Package, RefreshCw, ShoppingCart, Check, FileSpreadsheet, Trash2, Pencil } from 'lucide-react';
+import { exportBarcodesPdf } from '../utils/barcodePdf';
+import { X, Search, Plus, Package, RefreshCw, ShoppingCart, Check, FileSpreadsheet, Trash2, Pencil, FileDown } from 'lucide-react';
 
 interface ProductCatalogModalProps {
   isOpen: boolean;
@@ -14,6 +15,7 @@ interface ProductCatalogModalProps {
   onDeleteProduct?: (productId: string) => void;
   onEditProduct?: (product: Product) => void;
   onResetDemoData: () => void;
+  onShowToast?: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
 export const ProductCatalogModal: React.FC<ProductCatalogModalProps> = ({
@@ -25,13 +27,15 @@ export const ProductCatalogModal: React.FC<ProductCatalogModalProps> = ({
   onAddToOrder,
   onDeleteProduct,
   onEditProduct,
-  onResetDemoData
+  onResetDemoData,
+  onShowToast
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [recentlyAddedId, setRecentlyAddedId] = useState<string | null>(null);
   const [productToDelete, setProductToDelete] = useState<Product | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(100);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
@@ -99,6 +103,30 @@ export const ProductCatalogModal: React.FC<ProductCatalogModalProps> = ({
     setTimeout(() => setRecentlyAddedId(null), 1000);
   };
 
+  const handleExportCatalogBarcodes = async () => {
+    if (filtered.length === 0 || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const catLabel = selectedCategory === 'all' ? 'គ្រប់ផ្នែក' : selectedCategory;
+      const res = await exportBarcodesPdf(filtered, {
+        subtitle: `ផ្នែក: ${catLabel} (${filtered.length} មុខទំនិញ)  •  ស្កេនតាមកាមេរ៉ា ឬកាំភ្លើង Scan`,
+      });
+      if (res.success && onShowToast) {
+        onShowToast(
+          `បានទាញយក PDF Barcode "${res.filename}" (${res.exportedCount} មុខ • ${res.pageCount} ទំព័រ) រួចរាល់!`,
+          'success'
+        );
+      }
+    } catch (err: any) {
+      console.error('Export catalog barcodes PDF failed:', err);
+      if (onShowToast) {
+        onShowToast(`មិនអាចបង្កើត PDF Barcode បានទេ: ${err?.message || 'Error'}`, 'error');
+      }
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   return (
     <div 
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-3 bg-black/60 backdrop-blur-xs animate-fade-in"
@@ -121,6 +149,21 @@ export const ProductCatalogModal: React.FC<ProductCatalogModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportCatalogBarcodes}
+              disabled={filtered.length === 0 || isExportingPdf}
+              className="px-2.5 py-1.5 sm:px-3 sm:py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-semibold flex items-center gap-1 transition shadow-2xs active:scale-95"
+              title="Export Barcode ទំនិញក្នុង Catalog ជា PDF សម្រាប់ស្កេន"
+            >
+              {isExportingPdf ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileDown className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">{isExportingPdf ? 'កំពុងបង្កើត...' : 'Barcode PDF'}</span>
+              <span className="sm:hidden">PDF</span>
+            </button>
             {onOpenImportExcel && (
               <button
                 onClick={onOpenImportExcel}
